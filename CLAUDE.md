@@ -74,6 +74,23 @@ family) so it's an actual working, offline, no-key path, not a cosmetic one. Thi
 dimension-agnostic from the brute-force design, so adding a 768-dim local model next to the
 1536-dim OpenAI one needed zero changes to the retrieval code, only to `embeddings.ts` itself.
 
+Later, running the local embeddings model against even a 2-page PDF spiked my laptop's RAM to
+100%. I asked why this project couldn't just use the `torch==2.14.1` my prior project depends on
+directly. The honest answer: that's not a config gap, it's an architecture wall — PyTorch has no
+Node.js bindings at all, so `@huggingface/transformers` is a different runtime (ONNX Runtime)
+reimplementing the same model weights, not the same GPU-backed pipeline. I asked for a GPU path
+anyway, and got an experimental, admittedly-unverified `EMBEDDINGS_LOCAL_DEVICE=dml` option wired
+through ONNX Runtime's DirectML backend with an automatic CPU fallback — reasonable as a stopgap,
+but untested in this project's own build (no GPU was available where it was built).
+
+That same day I remembered I already had an embedding model pulled in Ollama
+(`qwen3-embedding:8b`) for other local work. That's a strictly better answer than the DirectML
+experiment: Ollama already manages its own GPU acceleration as a mature, shipped feature, not
+something being wired up for the first time here. So `EMBEDDINGS_PROVIDER=ollama` was added as a
+fourth backend, calling a local Ollama server's native `POST /api/embed`, and `server/.env` was
+switched to use it as the default for my own local testing. The DirectML option stays in the code
+for a machine without Ollama, but it's no longer the recommended local path.
+
 ## What I didn't have AI do
 
 I didn't have it write a mocked API-level test suite for auth/upload/chat — for a 48-hour scope,

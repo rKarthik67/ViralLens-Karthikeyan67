@@ -1,9 +1,16 @@
 /**
- * Embeddings — three interchangeable providers, picked by EMBEDDINGS_PROVIDER:
+ * Embeddings — four interchangeable providers, picked by EMBEDDINGS_PROVIDER:
  *
  *   - "openai" (default)  → public api.openai.com, OPENAI_API_KEY, text-embedding-3-small (1536 dims).
  *   - "azure-openai"      → your own Azure AI Foundry / Azure OpenAI deployment, via
  *                           AZURE_OPENAI_EMBEDDINGS_ENDPOINT + AZURE_OPENAI_API_KEY (api-key header).
+ *   - "ollama"             → a locally-running Ollama server serving an embedding model (e.g.
+ *                           qwen3-embedding:8b) via its native POST /api/embed endpoint. No API
+ *                           key, no per-call cost, and GPU acceleration is handled by Ollama
+ *                           itself — this is the recommended offline option on a machine that
+ *                           already has Ollama installed, since it sidesteps the RAM/no-GPU
+ *                           problems of the "local" transformers.js path below entirely (see
+ *                           CLAUDE.md for why that path spiked RAM on a real machine).
  *   - "local"             → BAAI/bge-base-en-v1.5 (768 dims) running fully offline via
  *                           @huggingface/transformers (the JS/ONNX port of the same model family
  *                           used by Python's sentence-transformers). No API key, no per-call cost.
@@ -11,21 +18,29 @@
  *                           (see CLAUDE.md) — added so local dev/testing doesn't need any key at
  *                           all for this step. First call downloads ~400MB of model weights from
  *                           Hugging Face and caches them under server/.cache — that download needs
- *                           internet once; after that it's fully offline.
+ *                           internet once; after that it's fully offline. Runs on CPU by default;
+ *                           EMBEDDINGS_LOCAL_DEVICE=dml is an experimental, unverified attempt at
+ *                           GPU acceleration via ONNX Runtime's DirectML backend (falls back to
+ *                           CPU automatically on failure) — "ollama" above is the better-tested
+ *                           way to get GPU-accelerated local embeddings if Ollama is available.
  *
- * Anthropic has no embeddings endpoint, so embeddings are always one of the three above
+ * Anthropic has no embeddings endpoint, so embeddings are always one of the four above
  * regardless of which provider generates chat answers (see llm.ts).
  *
- * IMPORTANT: the three providers produce vectors of different dimensions (1536 for OpenAI,
- * 768 for local/bge). Cosine similarity between a query and a chunk only makes sense if both
- * were embedded by the same provider. Switching EMBEDDINGS_PROVIDER after documents already
- * exist does NOT re-embed them — re-upload existing documents after switching, or retrieval
- * scores will be silently meaningless (not an error, just wrong).
+ * IMPORTANT: the four providers produce vectors of different dimensions (1536 for OpenAI,
+ * 768 for local/bge, 4096 for qwen3-embedding:8b via Ollama). Cosine similarity between a query
+ * and a chunk only makes sense if both were embedded by the same provider. Switching
+ * EMBEDDINGS_PROVIDER after documents already exist does NOT re-embed them — re-upload existing
+ * documents after switching, or retrieval scores will be silently meaningless (not an error,
+ * just wrong). The retrieval code (vectorMath.ts) is dimension-agnostic by design, so none of
+ * this required any changes outside this file.
  */
 
 const OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
 const LOCAL_MODEL = "Xenova/bge-base-en-v1.5"; // ONNX port of BAAI/bge-base-en-v1.5
+const OLLAMA_EMBEDDING_MODEL = "qwen3-embedding:8b";
 const BATCH_SIZE = 96; // stay comfortably under OpenAI's per-request item limit
+const OLLAMA_BATCH_SIZE = 16; // local server, smaller batches are kinder to it
 
 export class EmbeddingError extends Error {}
 
@@ -35,6 +50,10 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
 
   if (provider === "local") {
     return embedLocalBatched(texts);
+  }
+
+  if (provider === "ollama") {
+    return embedOllamaBatched(texts);
   }
 
   const target = resolveHttpTarget(provider);
@@ -102,6 +121,49 @@ async function embedHttpBatch(batch: string[], target: EmbeddingTarget): Promise
   return sorted.map((d) => new Float32Array(d.embedding));
 }
 
+// ── Ollama (offline, no key) — native /api/embed, e.g. qwen3-embedding:8b ──
+
+async function embedOllamaBatched(texts: string[]): Promise<Float32Array[]> {
+  const baseUrl = (process.env.EMBEDDINGS_OLLAMA_BASE_URL || "http://localhost:11434").replace(/\/$/, "");
+  const model = process.env.EMBEDDINGS_OLLAMA_MODEL || OLLAMA_EMBEDDING_MODEL;
+
+  const results: Float32Array[] = [];
+  for (let i = 0; i < texts.length; i += OLLAMA_BATCH_SIZE) {
+    const batch = texts.slice(i, i + OLLAMA_BATCH_SIZE);
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/api/embed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input: batch }),
+      });
+    } catch (err) {
+      throw new EmbeddingError(
+        `Could not reach Ollama at ${baseUrl} (is \`ollama serve\` running?). ` +
+          `Original error: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new EmbeddingError(
+        `Ollama embeddings request failed (${res.status}): ${body.slice(0, 300)}. ` +
+          `Make sure the model is pulled first: \`ollama pull ${model}\`.`
+      );
+    }
+
+    const json = (await res.json()) as { embeddings?: number[][] };
+    if (!json.embeddings || json.embeddings.length !== batch.length) {
+      throw new EmbeddingError(
+        `Unexpected response shape from Ollama /api/embed — got ${json.embeddings?.length ?? 0} ` +
+          `vector(s) for ${batch.length} input(s). Check the Ollama server version/logs.`
+      );
+    }
+    results.push(...json.embeddings.map((vec) => new Float32Array(vec)));
+  }
+  return results;
+}
+
 // ── Local (offline, no key) — BAAI/bge-base-en-v1.5 via transformers.js ──
 
 type FeatureExtractionPipeline = (
@@ -111,25 +173,52 @@ type FeatureExtractionPipeline = (
 
 let localExtractorPromise: Promise<FeatureExtractionPipeline> | null = null;
 
+async function loadLocalPipeline(device: string): Promise<FeatureExtractionPipeline> {
+  // Dynamically imported so the (fairly large) transformers.js runtime is
+  // never loaded into memory unless EMBEDDINGS_PROVIDER=local is actually set.
+  const { pipeline } = await import("@huggingface/transformers");
+  // dtype: "q8" loads the int8-quantized ONNX weights instead of full fp32 —
+  // roughly a quarter of the memory/disk footprint for a small accuracy
+  // trade-off. Added after full-fp32 CPU inference of this 768-dim model
+  // visibly spiked RAM on a real machine with no GPU path (see CLAUDE.md).
+  return (await pipeline("feature-extraction", LOCAL_MODEL, {
+    dtype: "q8",
+    device: device as any,
+  })) as unknown as FeatureExtractionPipeline;
+}
+
 function getLocalExtractor(): Promise<FeatureExtractionPipeline> {
   if (!localExtractorPromise) {
+    // EXPERIMENTAL — unverified in this project's own testing (no GPU available
+    // where this was built). "dml" (DirectML) is the realistic Windows GPU path
+    // for ONNX Runtime regardless of GPU vendor (NVIDIA/AMD/Intel) — unlike
+    // CUDA, which Node's ONNX binding supports far less reliably than Python's
+    // PyTorch binding does. There is no PyTorch-for-Node; this is a genuinely
+    // different runtime (ONNX Runtime) running the same model weights, not the
+    // same GPU pipeline NCC's Python project uses.
+    const requestedDevice = (process.env.EMBEDDINGS_LOCAL_DEVICE || "cpu").toLowerCase();
+
     localExtractorPromise = (async () => {
-      // Dynamically imported so the (fairly large) transformers.js runtime is
-      // never loaded into memory unless EMBEDDINGS_PROVIDER=local is actually set.
-      const { pipeline } = await import("@huggingface/transformers");
-      // dtype: "q8" loads the int8-quantized ONNX weights instead of full fp32 —
-      // roughly a quarter of the memory/disk footprint for a small accuracy
-      // trade-off. Without a GPU, full fp32 CPU inference of a 768-dim model
-      // is heavy enough to be noticeable on a laptop; this was added after it
-      // visibly spiked RAM on a real machine during testing (see CLAUDE.md).
-      return (await pipeline("feature-extraction", LOCAL_MODEL, {
-        dtype: "q8",
-      })) as unknown as FeatureExtractionPipeline;
+      if (requestedDevice !== "cpu") {
+        try {
+          console.log(`[embeddings] loading local model on device="${requestedDevice}"...`);
+          const extractor = await loadLocalPipeline(requestedDevice);
+          console.log(`[embeddings] device="${requestedDevice}" initialized OK.`);
+          return extractor;
+        } catch (err) {
+          console.warn(
+            `[embeddings] device="${requestedDevice}" failed to initialize — falling back to CPU. ` +
+              `(This is the experimental part — if you expected GPU to work, this message is the actual ` +
+              `reason it didn't.) Original error: ${err instanceof Error ? err.message : String(err)}`
+          );
+        }
+      }
+      return loadLocalPipeline("cpu");
     })().catch((err) => {
       localExtractorPromise = null; // allow retry on next call instead of caching a failure forever
       throw new EmbeddingError(
-        `Failed to load local embedding model (${LOCAL_MODEL}). First run needs internet to download ` +
-          `model weights from Hugging Face. Original error: ${err instanceof Error ? err.message : String(err)}`
+        `Failed to load local embedding model (${LOCAL_MODEL}) on CPU too. First run needs internet to ` +
+          `download model weights from Hugging Face. Original error: ${err instanceof Error ? err.message : String(err)}`
       );
     });
   }
