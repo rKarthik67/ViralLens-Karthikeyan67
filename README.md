@@ -4,11 +4,24 @@ Upload your own documents, ask questions in plain language, get answers that cit
 
 ## Quick start
 
-Prerequisites: Node.js 20+, an OpenAI API key (embeddings), and either an Anthropic or OpenAI API key (chat answers — can be the same OpenAI key).
+Prerequisites: Node.js 20+. That's the only hard one — everything else (which embeddings
+provider, which chat/LLM provider, whether to turn on OCR) is pluggable via `server/.env`, with
+the full list of options and exact variable names documented in `.env.example`. Two ways to get
+a working setup:
+
+- **Hosted, fastest to try (needs API keys):** an `OPENAI_API_KEY` (embeddings, and/or chat) and/or
+  an `ANTHROPIC_API_KEY` (chat). `.env.example` defaults to this path.
+- **Fully offline, no API keys, no cost:** set `EMBEDDINGS_PROVIDER=ollama` (or `=local`, no
+  external service needed at all) and `LLM_PROVIDER=ollama` or `=lmstudio` — needs
+  [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) running locally with a model
+  already pulled/loaded, nothing else. Mixing hosted and offline across the two is fine too (e.g.
+  hosted chat with offline embeddings).
 
 ```bash
-npm install                       # installs both workspaces (web + server)
-cp .env.example server/.env       # then edit server/.env with real keys
+npm install                       # installs both workspaces (web + server) — also pulls in the
+                                   # OCR dependencies (pdfjs-dist, @napi-rs/canvas, tesseract.js);
+                                   # they're inert unless you opt into OCR_ENABLED=true later
+cp .env.example server/.env       # then edit server/.env: pick your providers, add real keys
 npm run dev                       # one command: starts the API (4001) and the web app (3000)
 ```
 
@@ -82,13 +95,15 @@ Each of these maps to something a real user said in the brief.
 
 ```
 server/        Express + TypeScript API
-  src/db/            SQLite schema + connection
-  src/services/      parsing, chunking, embeddings, retrieval, LLM streaming
-  src/routes/         auth, documents, chat
-  test/logic.test.mjs  dependency-free tests for chunking + cosine similarity
+  src/db/            SQLite schema + connection (+ a tiny global `settings` key/value table)
+  src/services/      parsing (+ optional OCR fallback), chunking, embeddings, retrieval,
+                      LLM streaming, ingestion orchestration, runtime settings overrides
+  src/routes/         auth, documents, chat, settings (the offline embeddings switch)
+  test/logic.test.mjs  dependency-free tests: chunking, cosine similarity, OCR threshold
 web/            Next.js (App Router) + Tailwind frontend
   app/                routes: /, /login, /signup, /app
-  components/         DocumentSidebar, ChatPanel, AuthForm, CitationBadge
+  components/         DocumentSidebar, ChatPanel, AuthForm, CitationBadge, Markdown,
+                      RagPipeline (sidebar pipeline strip), EmbeddingsSwitch
   lib/api.ts          typed fetch client + SSE stream parser
 CLAUDE.md       AI tooling notes for this project (prompting approach, one place it was wrong)
 ```
@@ -99,6 +114,6 @@ CLAUDE.md       AI tooling notes for this project (prompting approach, one place
 cd server && node --experimental-strip-types test/logic.test.mjs   # or: npx tsx test/logic.test.mjs
 ```
 
-Covers the two pieces of pure logic that are easy to get subtly wrong and hard to notice by reading: chunking (page boundaries, overlap, short-page handling) and cosine similarity ranking. No npm install needed for this — see `test/logic.test.mjs` for why that mattered during development (also in CLAUDE.md).
+Covers the pieces of pure logic that are easy to get subtly wrong and hard to notice by reading: chunking (page boundaries, overlap, short-page handling), cosine similarity ranking, and the OCR page-needs-retrying threshold (`needsOcr()` — the only piece of the OCR feature testable without its three heavy dependencies actually installed). No npm install needed for this — see `test/logic.test.mjs` for why that mattered during development (also in CLAUDE.md).
 
 Everything else (auth, upload, retrieval, streaming chat) is integration-shaped and is exercised by running the app end-to-end locally per Quick start — there's no mocked API-level test suite for it; see CLAUDE.md for why, given the 48-hour scope.
