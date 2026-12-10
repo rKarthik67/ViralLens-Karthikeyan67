@@ -11,6 +11,7 @@
     "test:logic": "node test/logic.test.js"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.2.3",
     "better-sqlite3": "^11.5.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.6",

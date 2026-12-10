@@ -60,6 +60,20 @@ This is also why the test file exists in the repo at all rather than being throw
 small, fast, needs no dependencies, and is exactly the kind of check that catches a model's
 confident-but-wrong assumption before a reviewer finds it by asking a question about page 1.
 
+## A follow-up instruction mid-build
+
+After the first working version, I asked Claude what embedding model my prior RAG project used
+(`BAAI/bge-base-en-v1.5`, run locally via Python's `sentence-transformers`, no API key) and told
+it to make that available here too. It pushed back usefully rather than just wiring an env var to
+a string that wouldn't work: Anthropic/OpenAI-shaped HTTP embeddings and a locally-run Python
+model are fundamentally different integration points, and a Node/TypeScript backend has no
+built-in equivalent to `sentence-transformers`. I asked for the real option — add
+`EMBEDDINGS_PROVIDER=local` using `@huggingface/transformers` (the JS/ONNX port of the same model
+family) so it's an actual working, offline, no-key path, not a cosmetic one. This is also why
+`embedTexts()`/`cosineSimilarity()` don't hardcode a vector dimension anywhere — they were already
+dimension-agnostic from the brute-force design, so adding a 768-dim local model next to the
+1536-dim OpenAI one needed zero changes to the retrieval code, only to `embeddings.ts` itself.
+
 ## What I didn't have AI do
 
 I didn't have it write a mocked API-level test suite for auth/upload/chat — for a 48-hour scope,
