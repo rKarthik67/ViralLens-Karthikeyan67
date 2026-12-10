@@ -91,6 +91,16 @@ fourth backend, calling a local Ollama server's native `POST /api/embed`, and `s
 switched to use it as the default for my own local testing. The DirectML option stays in the code
 for a machine without Ollama, but it's no longer the recommended local path.
 
+Once both offline backends existed, I asked for a way to flip between them from the UI instead of
+editing `server/.env` and restarting every time I wanted to compare them. This needed a decision
+I didn't spell out explicitly: should the choice be per-user or global, and in-memory or
+persisted? I asked for global + persisted — a one-row override in a new `settings` table, not a
+plain variable — reasoning that embedding compatibility is already a server-wide concern (two
+different vector spaces can't be compared), so letting users disagree about it independently
+would just be confusing, and a restart shouldn't quietly undo a choice you made five minutes
+earlier. The switch only ever appears when `EMBEDDINGS_PROVIDER` is itself `local` or `ollama` —
+it has no effect on a hosted provider, which still only comes from `server/.env`.
+
 ## What I didn't have AI do
 
 I didn't have it write a mocked API-level test suite for auth/upload/chat — for a 48-hour scope,

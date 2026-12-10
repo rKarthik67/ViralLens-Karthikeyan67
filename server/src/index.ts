@@ -10,6 +10,7 @@ import "./db"; // ensures schema + folders exist before routes touch the db
 import authRoutes from "./routes/auth";
 import documentRoutes from "./routes/documents";
 import chatRoutes from "./routes/chat";
+import settingsRoutes from "./routes/settings";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 4001;
@@ -36,6 +37,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/documents", documentRoutes);
 app.use("/api", chatRoutes);
+app.use("/api/settings", settingsRoutes);
 
 // Last-resort error handler — never leak stack traces to the client.
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

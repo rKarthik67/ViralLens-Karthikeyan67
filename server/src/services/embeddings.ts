@@ -34,7 +34,15 @@
  * documents after switching, or retrieval scores will be silently meaningless (not an error,
  * just wrong). The retrieval code (vectorMath.ts) is dimension-agnostic by design, so none of
  * this required any changes outside this file.
+ *
+ * "local" and "ollama" can also be switched between at runtime from the web UI
+ * (Settings route → services/settings.ts), without restarting the server or
+ * editing server/.env. That switch only ever toggles between these two
+ * no-API-key options — if EMBEDDINGS_PROVIDER is "openai"/"azure-openai",
+ * the UI switch is hidden and has no effect; see resolveEffectiveProvider().
  */
+
+import { getLocalEmbeddingsVariantOverride } from "./settings";
 
 const OPENAI_EMBEDDING_MODEL = "text-embedding-3-small";
 const LOCAL_MODEL = "Xenova/bge-base-en-v1.5"; // ONNX port of BAAI/bge-base-en-v1.5
@@ -57,9 +65,29 @@ function logBatchProgress(done: number, total: number): void {
   }
 }
 
+/** Resolves EMBEDDINGS_PROVIDER plus any UI-set override into the provider
+ *  that should actually run. The override only applies when the base config
+ *  is already one of the two offline options — switching a hosted provider
+ *  into a local one from this code path would silently start loading a
+ *  ~400MB model or calling a local server nobody configured a key-less
+ *  deployment for, which isn't what the UI switch is for. */
+function resolveEffectiveProvider(baseProvider: string): string {
+  if (baseProvider !== "local" && baseProvider !== "ollama") return baseProvider;
+  return getLocalEmbeddingsVariantOverride() ?? baseProvider;
+}
+
+/** What services/ingest.ts logs and what GET /api/settings/embeddings reports
+ *  as "active" — the provider that will actually run right now, accounting
+ *  for any UI override on top of EMBEDDINGS_PROVIDER. */
+export function getActiveEmbeddingsProvider(): string {
+  const baseProvider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
+  return resolveEffectiveProvider(baseProvider);
+}
+
 export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   if (texts.length === 0) return [];
-  const provider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
+  const baseProvider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
+  const provider = resolveEffectiveProvider(baseProvider);
 
   if (provider === "local") {
     return embedLocalBatched(texts);

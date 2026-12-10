@@ -51,6 +51,13 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export interface EmbeddingsSettings {
+  baseProvider: string;
+  switchable: boolean;
+  active: string;
+  options: { id: "local" | "ollama"; label: string; model: string }[];
+}
+
 class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -98,6 +105,13 @@ export const api = {
     request<{ ok: true }>(`/api/conversations/${id}`, { method: "DELETE" }),
   getMessages: (conversationId: string) =>
     request<ChatMessage[]>(`/api/conversations/${conversationId}/messages`),
+
+  getEmbeddingsSettings: () => request<EmbeddingsSettings>("/api/settings/embeddings"),
+  setEmbeddingsVariant: (variant: "local" | "ollama") =>
+    request<{ active: string }>("/api/settings/embeddings", {
+      method: "PUT",
+      body: JSON.stringify({ variant }),
+    }),
 };
 
 export interface StreamHandlers {

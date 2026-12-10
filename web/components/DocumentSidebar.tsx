@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import type { DocumentItem, Conversation, PipelineStage } from "@/lib/api";
 import RagPipeline from "./RagPipeline";
+import EmbeddingsSwitch from "./EmbeddingsSwitch";
 
 const STATUS_DOT: Record<DocumentItem["status"], string> = {
   ready: "bg-teal",
@@ -70,6 +71,8 @@ export default function DocumentSidebar({
           {uploading ? "Uploading…" : "+ Upload a document"}
         </button>
       </div>
+
+      <EmbeddingsSwitch />
 
       <div className="flex-1 overflow-y-auto px-4">
         <p className="mb-1.5 text-xs text-paper/40">

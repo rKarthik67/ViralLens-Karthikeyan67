@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { v4 as uuidv4 } from "uuid";
 import { db } from "../db";
 import { chunkPages } from "./chunk";
-import { embedTexts } from "./embeddings";
+import { embedTexts, getActiveEmbeddingsProvider } from "./embeddings";
 import { floatArrayToBuffer } from "./vectorMath";
 import { parseFile, UnsupportedFileTypeError, EmptyDocumentError } from "./parse";
 import { streamAnswer } from "./llm";
@@ -36,7 +36,7 @@ export async function ingestDocument(documentId: string, userId: string): Promis
     }
     console.log(`${tag}: chunked -> ${chunks.length} chunk(s) across ${parsed.pageCount} page(s)`);
 
-    const provider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
+    const provider = getActiveEmbeddingsProvider();
     console.log(`${tag}: embedding ${chunks.length} chunk(s) via "${provider}"...`);
     const embedStart = Date.now();
     const vectors = await embedTexts(chunks.map((c) => c.content));

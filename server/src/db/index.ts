@@ -77,6 +77,17 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
+
+  -- Tiny global key/value store for runtime-switchable settings (currently
+  -- just which offline embeddings backend is active — see services/settings.ts).
+  -- Deliberately global, not per-user: embeddings compatibility is a
+  -- server-wide concern (see embeddings.ts's dimension-mismatch warning), so
+  -- letting two users pick different embedding models independently would
+  -- just be confusing, not useful, for a single-process app like this one.
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
 
 export const UPLOADS_DIR = path.join(__dirname, "..", "..", "uploads");
