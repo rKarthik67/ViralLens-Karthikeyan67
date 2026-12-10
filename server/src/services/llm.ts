@@ -16,7 +16,7 @@
  *                                 http://localhost:1234/v1) — start its Local Server
  *                                 tab with a model loaded first. Same auto-detect as ollama.
  *
- * The azure-*/ollama/lmstudio modes exist so local development can point at
+ * The azure-, ollama-, and lmstudio-flavored modes exist so local development can point at
  * infrastructure other than a personal hosted API key — a company Azure
  * Foundry resource, or a model running on the same machine — without any of
  * that ever being something the two public providers need. Those values live
