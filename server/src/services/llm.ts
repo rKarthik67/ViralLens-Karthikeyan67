@@ -1,10 +1,25 @@
 /**
  * Chat generation — provider-agnostic streaming.
  *
- * LLM_PROVIDER env var picks "anthropic" (default, Claude) or "openai" (GPT).
- * Both branches normalize to the same `AsyncGenerator<string>` of text
- * deltas so routes/chat.ts doesn't need to know which provider is active.
- * Embeddings always use OpenAI regardless of this setting (see embeddings.ts).
+ * LLM_PROVIDER picks where answers come from:
+ *   - "anthropic"     (default) → public api.anthropic.com, ANTHROPIC_API_KEY.
+ *   - "openai"                  → public api.openai.com, OPENAI_API_KEY.
+ *   - "azure-anthropic"         → Claude via your own Azure AI Foundry deployment
+ *                                 (AZURE_CLAUDE_ENDPOINT + AZURE_CLAUDE_API_KEY).
+ *   - "azure-openai"            → GPT via your own Azure OpenAI deployment
+ *                                 (AZURE_OPENAI_CHAT_ENDPOINT + AZURE_OPENAI_API_KEY).
+ *
+ * The azure-* modes exist so local development can point at a company Azure
+ * Foundry resource instead of a personal API key, without that endpoint URL
+ * or key ever being something the public two providers need. Those values
+ * live only in server/.env (gitignored) — see .env.example for the
+ * placeholder-only version that's safe to commit, and README's security
+ * section for how this was verified before pushing.
+ *
+ * All four branches normalize to the same `AsyncGenerator<string>` of text
+ * deltas so routes/chat.ts never needs to know which one is active.
+ * Embeddings always use OpenAI-shaped APIs regardless of this setting (see
+ * embeddings.ts) — Anthropic has no embeddings endpoint.
  */
 
 export class LLMError extends Error {}
@@ -37,83 +52,115 @@ export async function* streamAnswer(
   userPrompt: string
 ): AsyncGenerator<string> {
   const provider = (process.env.LLM_PROVIDER || "anthropic").toLowerCase();
-  if (provider === "openai") {
-    yield* streamOpenAI(systemPrompt, userPrompt);
-  } else {
-    yield* streamAnthropic(systemPrompt, userPrompt);
+  switch (provider) {
+    case "openai":
+      yield* streamAnthropicOrOpenAI("openai", systemPrompt, userPrompt);
+      break;
+    case "azure-anthropic":
+      yield* streamAnthropicOrOpenAI("azure-anthropic", systemPrompt, userPrompt);
+      break;
+    case "azure-openai":
+      yield* streamAnthropicOrOpenAI("azure-openai", systemPrompt, userPrompt);
+      break;
+    default:
+      yield* streamAnthropicOrOpenAI("anthropic", systemPrompt, userPrompt);
   }
 }
 
-async function* streamAnthropic(systemPrompt: string, userPrompt: string): AsyncGenerator<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    throw new LLMError("ANTHROPIC_API_KEY is not set (LLM_PROVIDER=anthropic).");
-  }
-  const model = process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5";
+type Provider = "anthropic" | "openai" | "azure-anthropic" | "azure-openai";
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": apiKey,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 1024,
-      system: systemPrompt,
-      messages: [{ role: "user", content: userPrompt }],
-      stream: true,
-    }),
-  });
+function isAnthropicShaped(provider: Provider): boolean {
+  return provider === "anthropic" || provider === "azure-anthropic";
+}
 
-  if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new LLMError(`Anthropic request failed (${res.status}): ${body.slice(0, 300)}`);
-  }
-
-  for await (const payload of readSSE(res.body)) {
-    let event: any;
-    try {
-      event = JSON.parse(payload);
-    } catch {
-      continue;
+function resolveChatTarget(provider: Provider): {
+  url: string;
+  headers: Record<string, string>;
+  model: string;
+} {
+  switch (provider) {
+    case "anthropic": {
+      const key = process.env.ANTHROPIC_API_KEY;
+      if (!key) throw new LLMError("ANTHROPIC_API_KEY is not set (LLM_PROVIDER=anthropic).");
+      return {
+        url: "https://api.anthropic.com/v1/messages",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5",
+      };
     }
-    if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
-      yield event.delta.text as string;
+    case "openai": {
+      const key = process.env.OPENAI_API_KEY;
+      if (!key) throw new LLMError("OPENAI_API_KEY is not set (LLM_PROVIDER=openai).");
+      return {
+        url: "https://api.openai.com/v1/chat/completions",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        model: process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini",
+      };
     }
-    if (event.type === "error") {
-      throw new LLMError(`Anthropic stream error: ${JSON.stringify(event.error)}`);
+    case "azure-anthropic": {
+      const endpoint = process.env.AZURE_CLAUDE_ENDPOINT;
+      const key = process.env.AZURE_CLAUDE_API_KEY;
+      if (!endpoint || !key) {
+        throw new LLMError(
+          "LLM_PROVIDER=azure-anthropic requires AZURE_CLAUDE_ENDPOINT and AZURE_CLAUDE_API_KEY in server/.env (local only)."
+        );
+      }
+      return {
+        url: endpoint,
+        // Azure AI Foundry expects the Azure-style "api-key" header rather
+        // than Anthropic's native "x-api-key" — sending both is harmless and
+        // keeps this working if the endpoint ever fronts either style.
+        headers: { "api-key": key, "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        model: process.env.AZURE_CLAUDE_MODEL || "claude-sonnet-4-5",
+      };
+    }
+    case "azure-openai": {
+      const endpoint = process.env.AZURE_OPENAI_CHAT_ENDPOINT;
+      const key = process.env.AZURE_OPENAI_API_KEY;
+      if (!endpoint || !key) {
+        throw new LLMError(
+          "LLM_PROVIDER=azure-openai requires AZURE_OPENAI_CHAT_ENDPOINT and AZURE_OPENAI_API_KEY in server/.env (local only)."
+        );
+      }
+      return {
+        url: endpoint,
+        headers: { "api-key": key, "Content-Type": "application/json" },
+        model: process.env.AZURE_OPENAI_DEPLOYMENT || "gpt-4o-mini",
+      };
     }
   }
 }
 
-async function* streamOpenAI(systemPrompt: string, userPrompt: string): AsyncGenerator<string> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    throw new LLMError("OPENAI_API_KEY is not set (required for chat when LLM_PROVIDER=openai).");
-  }
-  const model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
+async function* streamAnthropicOrOpenAI(
+  provider: Provider,
+  systemPrompt: string,
+  userPrompt: string
+): AsyncGenerator<string> {
+  const target = resolveChatTarget(provider);
+  const anthropicShaped = isAnthropicShaped(provider);
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      stream: true,
-    }),
-  });
+  const body = anthropicShaped
+    ? {
+        model: target.model,
+        max_tokens: 1024,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
+        stream: true,
+      }
+    : {
+        model: target.model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        stream: true,
+      };
+
+  const res = await fetch(target.url, { method: "POST", headers: target.headers, body: JSON.stringify(body) });
 
   if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new LLMError(`OpenAI request failed (${res.status}): ${body.slice(0, 300)}`);
+    const errBody = await res.text().catch(() => "");
+    throw new LLMError(`${provider} request failed (${res.status}): ${errBody.slice(0, 300)}`);
   }
 
   for await (const payload of readSSE(res.body)) {
@@ -124,7 +171,17 @@ async function* streamOpenAI(systemPrompt: string, userPrompt: string): AsyncGen
     } catch {
       continue;
     }
-    const delta = event.choices?.[0]?.delta?.content;
-    if (delta) yield delta as string;
+
+    if (anthropicShaped) {
+      if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
+        yield event.delta.text as string;
+      }
+      if (event.type === "error") {
+        throw new LLMError(`${provider} stream error: ${JSON.stringify(event.error)}`);
+      }
+    } else {
+      const delta = event.choices?.[0]?.delta?.content;
+      if (delta) yield delta as string;
+    }
   }
 }
