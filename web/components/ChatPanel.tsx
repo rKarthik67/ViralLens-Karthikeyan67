@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, DocumentItem, PipelineStage } from "@/lib/api";
 import { streamChatMessage } from "@/lib/api";
 import { CitationList } from "./CitationBadge";
+import { Markdown } from "./Markdown";
 
 export default function ChatPanel({
   conversationId,
@@ -134,7 +135,11 @@ export default function ChatPanel({
                     : "max-w-xl"
                 }
               >
-                <p className="whitespace-pre-wrap text-sm leading-relaxed">{m.content}</p>
+                {m.role === "user" ? (
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed">{m.content}</p>
+                ) : (
+                  <Markdown text={m.content} />
+                )}
                 {m.role === "assistant" && <CitationList sources={m.sources} />}
               </div>
             </div>

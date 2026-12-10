@@ -117,7 +117,14 @@ function getLocalExtractor(): Promise<FeatureExtractionPipeline> {
       // Dynamically imported so the (fairly large) transformers.js runtime is
       // never loaded into memory unless EMBEDDINGS_PROVIDER=local is actually set.
       const { pipeline } = await import("@huggingface/transformers");
-      return (await pipeline("feature-extraction", LOCAL_MODEL)) as unknown as FeatureExtractionPipeline;
+      // dtype: "q8" loads the int8-quantized ONNX weights instead of full fp32 —
+      // roughly a quarter of the memory/disk footprint for a small accuracy
+      // trade-off. Without a GPU, full fp32 CPU inference of a 768-dim model
+      // is heavy enough to be noticeable on a laptop; this was added after it
+      // visibly spiked RAM on a real machine during testing (see CLAUDE.md).
+      return (await pipeline("feature-extraction", LOCAL_MODEL, {
+        dtype: "q8",
+      })) as unknown as FeatureExtractionPipeline;
     })().catch((err) => {
       localExtractorPromise = null; // allow retry on next call instead of caching a failure forever
       throw new EmbeddingError(

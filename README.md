@@ -26,6 +26,8 @@ Embeddings have three interchangeable backends, picked by `EMBEDDINGS_PROVIDER` 
 
 Chat generation has six interchangeable backends, picked by `LLM_PROVIDER`: Claude direct (`anthropic`, default), GPT direct (`openai`), either one via your own Azure AI Foundry deployment (`azure-anthropic` / `azure-openai`), or a model running on your own machine via `ollama` or `lmstudio` — both OpenAI-compatible local servers, no key needed, with the model name auto-detected from whatever's currently loaded if you don't set one explicitly. All six normalize to the same token stream, so `routes/chat.ts` and the frontend never know which one answered.
 
+**Answer formatting.** The system prompt borrows the good parts of my prior project's response style — lead with a direct answer, use Markdown (bold, headers, tables, lists) only where it genuinely helps, be thorough without padding — rendered client-side by a small hand-written Markdown subset (`components/Markdown.tsx`) rather than pulling in a library for a fixed, known set of formatting the prompt already controls. One thing I deliberately did **not** carry over: that project's prompt explicitly forbids referencing source labels in the answer text ("NEVER reference source filenames, chunk numbers, or [1][2] labels"), because its citations lived in a separate UI panel. Here, inline `[1]`/`[2]` citations *are* the product's core trust mechanism — the brief's whole premise is "I need to see where each answer came from" — so that one rule was inverted instead of copied: citing sources is called out as the single most important instruction in the prompt, not something to hide.
+
 **Isolation.** Every table (`documents`, `chunks`, `conversations`, `messages`) carries a `user_id`, and every query is scoped to the authenticated user's id from their JWT — never from anything the client sends. A user only ever retrieves against their own chunks.
 
 ## Decisions & trade-offs
@@ -53,7 +55,7 @@ Each of these maps to something a real user said in the brief.
 - **An external vector database** (pgvector/Qdrant/Pinecone) — brute-force cosine similarity in plain JS over SQLite-stored embeddings. Zero extra infrastructure, a few milliseconds per query at this scale. The first thing to change if a single user's document count got large.
 - **OCR for scanned PDFs** — if a PDF has (almost) no text layer, we detect that and surface a warning rather than silently returning empty answers, but we don't run OCR to recover text from images.
 - **Document sharing / teams** — every document belongs to one account; there's no concept of sharing a document or a conversation with anyone else.
-- **Edit/regenerate a sent message, multi-file drag-drop, markdown rendering in the chat** — all straightforward UI polish that didn't affect whether the core retrieval/grounding story worked.
+- **Edit/regenerate a sent message, multi-file drag-drop** — straightforward UI polish that didn't affect whether the core retrieval/grounding story worked.
 
 ## Biggest risks
 
