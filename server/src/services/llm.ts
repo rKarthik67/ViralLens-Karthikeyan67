@@ -8,18 +8,27 @@
  *                                 (AZURE_CLAUDE_ENDPOINT + AZURE_CLAUDE_API_KEY).
  *   - "azure-openai"            → GPT via your own Azure OpenAI deployment
  *                                 (AZURE_OPENAI_CHAT_ENDPOINT + AZURE_OPENAI_API_KEY).
+ *   - "ollama"                  → a local Ollama server (OLLAMA_BASE_URL, default
+ *                                 http://localhost:11434/v1). No key needed —
+ *                                 `ollama pull <model>` first, then set OLLAMA_MODEL
+ *                                 (or leave unset to auto-detect whatever's loaded).
+ *   - "lmstudio"                → a local LM Studio server (LMSTUDIO_BASE_URL, default
+ *                                 http://localhost:1234/v1) — start its Local Server
+ *                                 tab with a model loaded first. Same auto-detect as ollama.
  *
- * The azure-* modes exist so local development can point at a company Azure
- * Foundry resource instead of a personal API key, without that endpoint URL
- * or key ever being something the public two providers need. Those values
- * live only in server/.env (gitignored) — see .env.example for the
- * placeholder-only version that's safe to commit, and README's security
- * section for how this was verified before pushing.
+ * The azure-*/ollama/lmstudio modes exist so local development can point at
+ * infrastructure other than a personal hosted API key — a company Azure
+ * Foundry resource, or a model running on the same machine — without any of
+ * that ever being something the two public providers need. Those values live
+ * only in server/.env (gitignored) — see .env.example for the placeholder-only
+ * version that's safe to commit, and README's security section for how this
+ * was verified before pushing.
  *
- * All four branches normalize to the same `AsyncGenerator<string>` of text
+ * All six branches normalize to the same `AsyncGenerator<string>` of text
  * deltas so routes/chat.ts never needs to know which one is active.
- * Embeddings always use OpenAI-shaped APIs regardless of this setting (see
- * embeddings.ts) — Anthropic has no embeddings endpoint.
+ * Embeddings are separate (see embeddings.ts) — Anthropic has no embeddings
+ * endpoint, and Ollama/LM Studio aren't wired up as embedding backends here
+ * (EMBEDDINGS_PROVIDER=local already covers "no key, fully offline").
  */
 
 export class LLMError extends Error {}
@@ -47,37 +56,51 @@ async function* readSSE(body: ReadableStream<Uint8Array>): AsyncGenerator<string
   }
 }
 
+const PROVIDERS = [
+  "anthropic",
+  "openai",
+  "azure-anthropic",
+  "azure-openai",
+  "ollama",
+  "lmstudio",
+] as const;
+type Provider = (typeof PROVIDERS)[number];
+
 export async function* streamAnswer(
   systemPrompt: string,
   userPrompt: string
 ): AsyncGenerator<string> {
-  const provider = (process.env.LLM_PROVIDER || "anthropic").toLowerCase();
-  switch (provider) {
-    case "openai":
-      yield* streamAnthropicOrOpenAI("openai", systemPrompt, userPrompt);
-      break;
-    case "azure-anthropic":
-      yield* streamAnthropicOrOpenAI("azure-anthropic", systemPrompt, userPrompt);
-      break;
-    case "azure-openai":
-      yield* streamAnthropicOrOpenAI("azure-openai", systemPrompt, userPrompt);
-      break;
-    default:
-      yield* streamAnthropicOrOpenAI("anthropic", systemPrompt, userPrompt);
-  }
+  const requested = (process.env.LLM_PROVIDER || "anthropic").toLowerCase();
+  const provider = (PROVIDERS as readonly string[]).includes(requested)
+    ? (requested as Provider)
+    : "anthropic";
+  yield* streamChat(provider, systemPrompt, userPrompt);
 }
-
-type Provider = "anthropic" | "openai" | "azure-anthropic" | "azure-openai";
 
 function isAnthropicShaped(provider: Provider): boolean {
   return provider === "anthropic" || provider === "azure-anthropic";
 }
 
-function resolveChatTarget(provider: Provider): {
-  url: string;
-  headers: Record<string, string>;
-  model: string;
-} {
+type ChatTarget = { url: string; headers: Record<string, string>; model: string };
+
+/** Asks an OpenAI-compatible local server what model it currently has loaded. */
+async function autoDetectLocalModel(baseUrl: string, serverLabel: string): Promise<string> {
+  try {
+    const res = await fetch(`${baseUrl}/models`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = (await res.json()) as { data?: { id: string }[] };
+    const first = json.data?.[0]?.id;
+    if (!first) throw new Error("no models reported");
+    return first;
+  } catch (err) {
+    throw new LLMError(
+      `Could not auto-detect a model from ${serverLabel} at ${baseUrl}. Is it running with a model ` +
+        `loaded? Original error: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
+async function resolveChatTarget(provider: Provider): Promise<ChatTarget> {
   switch (provider) {
     case "anthropic": {
       const key = process.env.ANTHROPIC_API_KEY;
@@ -128,15 +151,33 @@ function resolveChatTarget(provider: Provider): {
         model: process.env.AZURE_OPENAI_DEPLOYMENT || "gpt-4o-mini",
       };
     }
+    case "ollama": {
+      const baseUrl = (process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1").replace(/\/$/, "");
+      const model = process.env.OLLAMA_MODEL || (await autoDetectLocalModel(baseUrl, "Ollama"));
+      return {
+        url: `${baseUrl}/chat/completions`,
+        headers: { Authorization: "Bearer ollama", "Content-Type": "application/json" },
+        model,
+      };
+    }
+    case "lmstudio": {
+      const baseUrl = (process.env.LMSTUDIO_BASE_URL || "http://localhost:1234/v1").replace(/\/$/, "");
+      const model = process.env.LMSTUDIO_MODEL || (await autoDetectLocalModel(baseUrl, "LM Studio"));
+      return {
+        url: `${baseUrl}/chat/completions`,
+        headers: { Authorization: "Bearer lm-studio", "Content-Type": "application/json" },
+        model,
+      };
+    }
   }
 }
 
-async function* streamAnthropicOrOpenAI(
+async function* streamChat(
   provider: Provider,
   systemPrompt: string,
   userPrompt: string
 ): AsyncGenerator<string> {
-  const target = resolveChatTarget(provider);
+  const target = await resolveChatTarget(provider);
   const anthropicShaped = isAnthropicShaped(provider);
 
   const body = anthropicShaped
