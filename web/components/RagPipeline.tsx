@@ -25,9 +25,9 @@ export default function RagPipeline({ stage }: { stage: PipelineStage }) {
               <span
                 className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide transition-colors duration-300 ${
                   active
-                    ? "animate-pulse bg-amber text-ink"
+                    ? "animate-pipe-glow bg-amber text-white"
                     : completed
-                      ? "bg-teal text-paper"
+                      ? "bg-teal text-white shadow-[0_2px_8px_rgba(5,150,105,0.25)]"
                       : "bg-white/5 text-paper/40"
                 }`}
               >

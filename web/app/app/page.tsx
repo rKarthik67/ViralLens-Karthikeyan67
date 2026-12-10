@@ -134,8 +134,15 @@ export default function AppPage() {
 
   if (!ready || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-ink-soft">Loading…</p>
+      <div className="flex min-h-screen items-center justify-center bg-paper">
+        <div className="flex items-center gap-2 text-sm text-ink-soft">
+          <span className="flex gap-0.5">
+            <span className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber" />
+            <span className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber" style={{ animationDelay: "0.2s" }} />
+            <span className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber" style={{ animationDelay: "0.4s" }} />
+          </span>
+          Loading…
+        </div>
       </div>
     );
   }
@@ -182,10 +189,10 @@ export default function AppPage() {
 
 function StartScreen({ onStart }: { onStart: () => Promise<string> }) {
   return (
-    <div className="flex h-screen flex-1 items-center justify-center">
+    <div className="flex h-screen flex-1 items-center justify-center bg-paper">
       <button
         onClick={() => onStart()}
-        className="rounded bg-ink px-4 py-2 text-sm text-paper hover:bg-ink-soft"
+        className="rounded-xl bg-gradient-to-br from-amber to-amber-hover px-5 py-2.5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(59,130,246,0.3)] transition-all hover:shadow-[0_4px_12px_rgba(59,130,246,0.4)]"
       >
         Start a conversation
       </button>

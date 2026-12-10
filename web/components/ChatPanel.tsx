@@ -117,8 +117,11 @@ export default function ChatPanel({
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-5">
         {messages.length === 0 && !isStreaming && (
-          <div className="mx-auto max-w-lg pt-16 text-center">
-            <p className="font-serif text-xl text-ink">Ask something about your documents</p>
+          <div className="animate-fade-in-up mx-auto max-w-lg pt-16 text-center">
+            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-amber to-purple text-2xl font-extrabold text-white shadow-[0_8px_24px_rgba(59,130,246,0.25)]">
+              V
+            </div>
+            <p className="text-xl font-bold tracking-tight text-ink">Ask something about your documents</p>
             <p className="mt-2 text-sm text-ink-soft">
               Every answer links back to the exact page it came from, so you can check it yourself.
             </p>
@@ -131,8 +134,8 @@ export default function ChatPanel({
               <div
                 className={
                   m.role === "user"
-                    ? "max-w-md rounded bg-ink px-4 py-2.5 text-sm text-paper"
-                    : "max-w-xl"
+                    ? "max-w-md rounded-tl-2xl rounded-tr-sm rounded-bl-2xl rounded-br-2xl bg-gradient-to-br from-ink to-amber px-4 py-2.5 text-sm text-white shadow-[0_4px_12px_rgba(59,130,246,0.2)]"
+                    : "max-w-xl rounded-tl-sm rounded-tr-2xl rounded-br-2xl rounded-bl-2xl border border-line bg-panel px-5 py-4 shadow-sm transition-shadow hover:shadow-md"
                 }
               >
                 {m.role === "user" ? (
@@ -148,25 +151,27 @@ export default function ChatPanel({
           {isStreaming && (
             <div className="max-w-xl">
               {streamingText === "" ? (
-                <div className="flex items-center gap-2 py-0.5">
+                <div className="flex items-center gap-2 rounded-tl-sm rounded-tr-2xl rounded-br-2xl rounded-bl-2xl border border-line bg-panel px-5 py-4 shadow-sm">
                   <span className="text-sm italic text-ink-soft">Thinking</span>
                   <span className="flex gap-0.5">
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft" />
+                    <span className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber" />
                     <span
-                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft"
-                      style={{ animationDelay: "0.15s" }}
+                      className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber"
+                      style={{ animationDelay: "0.2s" }}
                     />
                     <span
-                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft"
-                      style={{ animationDelay: "0.3s" }}
+                      className="h-1.5 w-1.5 animate-think-bounce rounded-full bg-amber"
+                      style={{ animationDelay: "0.4s" }}
                     />
                   </span>
                 </div>
               ) : (
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
-                  {streamingText}
-                  <span className="ml-0.5 animate-pulse text-amber">●</span>
-                </p>
+                <div className="rounded-tl-sm rounded-tr-2xl rounded-br-2xl rounded-bl-2xl border border-line bg-panel px-5 py-4 shadow-sm">
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
+                    {streamingText}
+                    <span className="animate-blink ml-0.5 text-amber">●</span>
+                  </p>
+                </div>
               )}
               <CitationList sources={streamingSources} />
             </div>
@@ -178,8 +183,8 @@ export default function ChatPanel({
         </div>
       </div>
 
-      <div className="border-t border-line px-6 py-4">
-        <div className="mx-auto flex max-w-2xl items-end gap-2">
+      <div className="border-t border-line bg-white/90 px-6 py-5 backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-2xl border-2 border-line bg-panel py-1.5 pl-2 pr-1.5 shadow-sm transition-all focus-within:border-amber focus-within:shadow-[0_0_0_3px_rgba(59,130,246,0.1)]">
           <input
             ref={fileInput}
             type="file"
@@ -195,7 +200,7 @@ export default function ChatPanel({
             onClick={() => fileInput.current?.click()}
             disabled={uploading}
             title="Upload a document"
-            className="flex-shrink-0 rounded border border-line bg-panel px-3 py-2 text-sm text-ink-soft transition-colors hover:border-amber hover:text-amber disabled:opacity-50"
+            className="flex-shrink-0 rounded-lg px-2.5 py-2 text-sm font-medium text-ink-soft transition-colors hover:bg-amber/10 hover:text-amber disabled:opacity-50"
           >
             {uploading ? "Uploading…" : "+ Upload"}
           </button>
@@ -210,14 +215,17 @@ export default function ChatPanel({
             }}
             rows={1}
             placeholder="Ask about your documents…"
-            className="max-h-32 flex-1 resize-none rounded border border-line bg-panel px-3 py-2 text-sm text-ink outline-none focus:border-amber"
+            className="max-h-32 flex-1 resize-none border-none bg-transparent px-1 py-2 text-sm text-ink outline-none"
           />
           <button
             onClick={handleSend}
             disabled={isStreaming || !draft.trim()}
-            className="rounded bg-ink px-4 py-2 text-sm font-medium text-paper transition-colors hover:bg-ink-soft disabled:opacity-50"
+            title="Send"
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber to-amber-hover text-white shadow-[0_2px_8px_rgba(59,130,246,0.3)] transition-all hover:scale-105 hover:shadow-[0_4px_12px_rgba(59,130,246,0.4)] disabled:cursor-not-allowed disabled:scale-100 disabled:bg-line disabled:bg-none disabled:text-ink-soft disabled:shadow-none"
           >
-            Send
+            <svg viewBox="0 0 20 20" fill="currentColor" className="h-[18px] w-[18px]">
+              <path d="M2.94 2.94a.75.75 0 0 1 .814-.168l13.5 5.5a.75.75 0 0 1 0 1.392l-13.5 5.5A.75.75 0 0 1 2.7 14.3L4.906 10 2.7 5.7a.75.75 0 0 1 .24-2.76z" />
+            </svg>
           </button>
         </div>
       </div>

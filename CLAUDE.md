@@ -101,6 +101,18 @@ would just be confusing, and a restart shouldn't quietly undo a choice you made 
 earlier. The switch only ever appears when `EMBEDDINGS_PROVIDER` is itself `local` or `ollama` —
 it has no effect on a hosted provider, which still only comes from `server/.env`.
 
+Later I had a second local project (an internal "HPM" assistant, same author) connected in the same
+session, and asked for its exact chat UI — colors, fonts, animations — to be adopted here, replacing
+the warm editorial palette this repo had been built with. I had Claude read that project's actual
+`static/chat.html` (its CSS variables, component classes, and `@keyframes`) rather than work from a
+description, specifically so the retheme would be a faithful port, not a vague approximation. The
+mechanically interesting part: because `tailwind.config.ts`'s color token *names* (`ink`, `amber`,
+`teal`, `rust`, …) were already decoupled from what they meant semantically, the whole repaint was
+just repointing those names to new hex values in one file, plus a handful of new `@keyframes` in
+`globals.css` — no component's className strings needed to change for the color swap itself, only
+for structural polish (gradient bubbles, a relevance bar on citations, a gradient send button) that
+went beyond a pure color change.
+
 ## What I didn't have AI do
 
 I didn't have it write a mocked API-level test suite for auth/upload/chat — for a 48-hour scope,

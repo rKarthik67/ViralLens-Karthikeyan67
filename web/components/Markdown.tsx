@@ -20,7 +20,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
     if (part.startsWith("`") && part.endsWith("`")) {
       return (
-        <code key={key} className="rounded bg-ink/10 px-1 py-0.5 text-[0.85em]">
+        <code key={key} className="rounded bg-paper px-1.5 py-0.5 font-mono text-[0.85em] text-[#be185d]">
           {part.slice(1, -1)}
         </code>
       );
@@ -51,7 +51,7 @@ function renderTable(lines: string[], key: string): ReactNode {
             {header.map((cell, i) => (
               <th
                 key={i}
-                className="border-b border-line px-2 py-1 text-left font-semibold text-ink"
+                className="border-b border-line bg-paper px-2.5 py-1.5 text-left text-xs font-bold uppercase tracking-wide text-ink-soft"
               >
                 {renderInline(cell, `${key}-h${i}`)}
               </th>
@@ -90,7 +90,7 @@ export function Markdown({ text }: { text: string }) {
           const Tag = (level === 2 ? "h2" : level === 3 ? "h3" : "h4") as "h2" | "h3" | "h4";
           const sizeClass = level === 2 ? "text-base" : "text-sm";
           return (
-            <Tag key={key} className={`${sizeClass} font-serif font-semibold text-ink`}>
+            <Tag key={key} className={`${sizeClass} font-bold tracking-tight text-ink`}>
               {renderInline(headingMatch[2], key)}
             </Tag>
           );

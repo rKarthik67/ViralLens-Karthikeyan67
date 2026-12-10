@@ -6,8 +6,8 @@ import RagPipeline from "./RagPipeline";
 import EmbeddingsSwitch from "./EmbeddingsSwitch";
 
 const STATUS_DOT: Record<DocumentItem["status"], string> = {
-  ready: "bg-teal",
-  processing: "bg-amber animate-pulse",
+  ready: "bg-teal animate-pulse-dot",
+  processing: "bg-amber animate-pulse-dot",
   error: "bg-rust",
 };
 
@@ -47,7 +47,9 @@ export default function DocumentSidebar({
   return (
     <aside className="flex h-screen w-72 flex-col bg-ink text-paper">
       <div className="px-4 pt-5 pb-3">
-        <p className="font-serif text-lg">ViralLens</p>
+        <p className="bg-gradient-to-br from-white to-amber-soft bg-clip-text text-lg font-extrabold tracking-tight text-transparent">
+          ViralLens
+        </p>
         <p className="text-xs text-paper/50">Chat with your documents</p>
       </div>
 
@@ -66,7 +68,7 @@ export default function DocumentSidebar({
         <button
           onClick={() => fileInput.current?.click()}
           disabled={uploading}
-          className="w-full rounded border border-paper/20 px-3 py-2 text-left text-sm transition-colors hover:border-amber hover:text-amber disabled:opacity-50"
+          className="w-full rounded-lg border border-paper/10 bg-white/[0.03] px-3 py-2 text-left text-sm font-medium transition-all hover:border-amber/40 hover:bg-amber/10 hover:text-amber-soft disabled:opacity-50"
         >
           {uploading ? "Uploading…" : "+ Upload a document"}
         </button>
@@ -133,8 +135,10 @@ export default function DocumentSidebar({
             <li key={c.id} className="group flex items-center gap-1">
               <button
                 onClick={() => onSelectConversation(c.id)}
-                className={`min-w-0 flex-1 truncate rounded px-1.5 py-1.5 text-left text-sm hover:bg-white/5 ${
-                  activeConversationId === c.id ? "bg-white/10 text-amber" : "text-paper/80"
+                className={`min-w-0 flex-1 truncate rounded px-1.5 py-1.5 text-left text-sm transition-colors hover:bg-white/5 ${
+                  activeConversationId === c.id
+                    ? "border-l-2 border-amber bg-amber/10 pl-[5px] text-amber-soft"
+                    : "border-l-2 border-transparent text-paper/80"
                 }`}
               >
                 {c.title || "New conversation"}

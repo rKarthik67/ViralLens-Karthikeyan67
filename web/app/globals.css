@@ -26,11 +26,18 @@
   }
 }
 
+/*
+ * Animation set below matches the author's NCC/HPM project's chat.html design
+ * system (same author, adopted here at explicit request — see CLAUDE.md).
+ * Each keyframe mirrors that file's name/behavior so the two stay easy to
+ * compare side by side.
+ */
+
 /* New chat messages ease in rather than snapping into place. */
 @keyframes msg-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -39,5 +46,126 @@
 }
 
 .animate-msg-in {
-  animation: msg-in 0.25s ease-out both;
+  animation: msg-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Welcome / empty-state screens ease in once, on mount. */
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease both;
+}
+
+/* Active RAG pipeline step: glowing box-shadow pulse (chat.html's pipeGlow). */
+@keyframes pipe-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(59, 130, 246, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(59, 130, 246, 0.6);
+  }
+}
+
+.animate-pipe-glow {
+  animation: pipe-glow 1.5s ease-in-out infinite;
+}
+
+/* Status dots (ready / online): opacity pulse (chat.html's pulseGreen). */
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+/* Thinking indicator dots: higher, snappier bounce than Tailwind's built-in
+ * animate-bounce (chat.html's thinkBounce). */
+@keyframes think-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-8px);
+    opacity: 1;
+  }
+}
+
+.animate-think-bounce {
+  animation: think-bounce 1.4s infinite;
+}
+
+/* Streaming cursor: hard step-blink, not a smooth fade (chat.html's blink). */
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.animate-blink {
+  animation: blink 0.8s steps(1) infinite;
+}
+
+/* Small badges/chips popping in (chat.html's badgeIn). */
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-badge-in {
+  animation: badge-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Cards/panels sliding up into place (chat.html's slideUp). */
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.35s ease-out both;
 }

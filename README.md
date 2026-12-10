@@ -32,6 +32,8 @@ Chat generation has six interchangeable backends, picked by `LLM_PROVIDER`: Clau
 
 **Isolation.** Every table (`documents`, `chunks`, `conversations`, `messages`) carries a `user_id`, and every query is scoped to the authenticated user's id from their JWT — never from anything the client sends. A user only ever retrieves against their own chunks.
 
+**Visual design.** The UI's color palette, typography, and animation set (dark navy sidebar, blue/purple/green/red accents, Inter throughout, glow/pulse/blink keyframes) are adopted directly from the author's prior NCC project's chat UI, at the author's explicit request — the component structure (sidebar + chat panel, RAG pipeline strip, citation badges) was already built independently to serve the same ideas, so this was a retheme (Tailwind color tokens + a handful of new keyframes) rather than a rebuild. Token *names* in `tailwind.config.ts` (`ink`, `amber`, `teal`, `rust`, …) were kept as-is and just repointed to new hex values, so no component className strings needed touching for the color swap itself.
+
 ## Decisions & trade-offs
 
 Each of these maps to something a real user said in the brief.
