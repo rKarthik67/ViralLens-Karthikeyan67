@@ -3,6 +3,17 @@ export interface User {
   email: string;
 }
 
+/**
+ * Mirrors the RAG pipeline strip from the author's prior NCC project: five
+ * labeled stages that light up as a question is answered. Honest caveat,
+ * also true of that project's own backend: there's no real per-stage signal
+ * for query/embed/retrieve/filter individually — retrieval runs as one call
+ * server-side, so those four advance together the instant the "sources"
+ * event arrives, then "generate" lights up on the first streamed token.
+ */
+export const PIPELINE_STAGES = ["query", "embed", "retrieve", "filter", "generate"] as const;
+export type PipelineStage = "idle" | (typeof PIPELINE_STAGES)[number] | "done";
+
 export interface DocumentItem {
   id: string;
   displayName: string;

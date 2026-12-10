@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage, DocumentItem } from "@/lib/api";
+import type { ChatMessage, DocumentItem, PipelineStage } from "@/lib/api";
 import { streamChatMessage } from "@/lib/api";
 import { CitationList } from "./CitationBadge";
 
@@ -12,6 +12,7 @@ export default function ChatPanel({
   onMessagesSettled,
   onUpload,
   uploading,
+  onPipelineStage,
 }: {
   conversationId: string;
   initialMessages: ChatMessage[];
@@ -19,6 +20,7 @@ export default function ChatPanel({
   onMessagesSettled: () => void;
   onUpload: (file: File) => void;
   uploading: boolean;
+  onPipelineStage: (stage: PipelineStage) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [draft, setDraft] = useState("");
@@ -50,18 +52,28 @@ export default function ChatPanel({
     setIsStreaming(true);
     setStreamingText("");
     setStreamingSources([]);
+    onPipelineStage("query");
 
     const documentIds = scopedDocuments.length > 0 ? scopedDocuments.map((d) => d.id) : undefined;
 
     let finalText = "";
     let finalSources: ChatMessage["sources"] = [];
+    let firstTokenSeen = false;
 
     await streamChatMessage(conversationId, content, documentIds, {
       onSources: (sources) => {
         finalSources = sources;
         setStreamingSources(sources);
+        // Retrieval (embed + search + relevance filtering) all happen as one
+        // server-side call before this event — there's no real intermediate
+        // signal for those three sub-stages, so they advance together here.
+        onPipelineStage("filter");
       },
       onToken: (token) => {
+        if (!firstTokenSeen) {
+          firstTokenSeen = true;
+          onPipelineStage("generate");
+        }
         finalText += token;
         setStreamingText((prev) => prev + token);
       },
@@ -79,11 +91,13 @@ export default function ChatPanel({
         setStreamingText("");
         setStreamingSources([]);
         setIsStreaming(false);
+        onPipelineStage("done");
         onMessagesSettled();
       },
       onError: (message) => {
         setError(message);
         setIsStreaming(false);
+        onPipelineStage("idle");
       },
     });
   }
@@ -112,7 +126,7 @@ export default function ChatPanel({
 
         <div className="mx-auto max-w-2xl space-y-5">
           {messages.map((m) => (
-            <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
+            <div key={m.id} className={`animate-msg-in ${m.role === "user" ? "flex justify-end" : ""}`}>
               <div
                 className={
                   m.role === "user"
@@ -128,10 +142,27 @@ export default function ChatPanel({
 
           {isStreaming && (
             <div className="max-w-xl">
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
-                {streamingText}
-                <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-ink/40 align-text-bottom" />
-              </p>
+              {streamingText === "" ? (
+                <div className="flex items-center gap-2 py-0.5">
+                  <span className="text-sm italic text-ink-soft">Thinking</span>
+                  <span className="flex gap-0.5">
+                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft" />
+                    <span
+                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft"
+                      style={{ animationDelay: "0.15s" }}
+                    />
+                    <span
+                      className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-soft"
+                      style={{ animationDelay: "0.3s" }}
+                    />
+                  </span>
+                </div>
+              ) : (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
+                  {streamingText}
+                  <span className="ml-0.5 animate-pulse text-amber">●</span>
+                </p>
+              )}
               <CitationList sources={streamingSources} />
             </div>
           )}

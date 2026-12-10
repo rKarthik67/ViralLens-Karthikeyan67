@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef } from "react";
-import type { DocumentItem, Conversation } from "@/lib/api";
+import type { DocumentItem, Conversation, PipelineStage } from "@/lib/api";
+import RagPipeline from "./RagPipeline";
 
 const STATUS_DOT: Record<DocumentItem["status"], string> = {
   ready: "bg-teal",
@@ -23,6 +24,7 @@ export default function DocumentSidebar({
   userEmail,
   onLogout,
   uploading,
+  pipelineStage,
 }: {
   documents: DocumentItem[];
   selectedDocIds: Set<string>;
@@ -37,6 +39,7 @@ export default function DocumentSidebar({
   userEmail: string;
   onLogout: () => void;
   uploading: boolean;
+  pipelineStage: PipelineStage;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -143,6 +146,10 @@ export default function DocumentSidebar({
             </li>
           ))}
         </ul>
+      </div>
+
+      <div className="border-t border-paper/10 pt-3">
+        <RagPipeline stage={pipelineStage} />
       </div>
 
       <div className="flex items-center justify-between border-t border-paper/10 px-4 py-3 text-xs text-paper/50">

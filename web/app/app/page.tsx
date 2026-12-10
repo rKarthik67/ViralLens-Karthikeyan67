@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type DocumentItem, type Conversation, type ChatMessage, type User } from "@/lib/api";
+import { api, type DocumentItem, type Conversation, type ChatMessage, type User, type PipelineStage } from "@/lib/api";
 import DocumentSidebar from "@/components/DocumentSidebar";
 import ChatPanel from "@/components/ChatPanel";
 
@@ -16,6 +16,7 @@ export default function AppPage() {
   const [selectedDocIds, setSelectedDocIds] = useState<Set<string>>(new Set());
   const [uploading, setUploading] = useState(false);
   const [ready, setReady] = useState(false);
+  const [pipelineStage, setPipelineStage] = useState<PipelineStage>("idle");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refreshDocuments = useCallback(async () => {
@@ -157,6 +158,7 @@ export default function AppPage() {
         userEmail={user.email}
         onLogout={handleLogout}
         uploading={uploading}
+        pipelineStage={pipelineStage}
       />
       {activeConversationId ? (
         <ChatPanel
@@ -166,6 +168,7 @@ export default function AppPage() {
           scopedDocuments={scopedDocuments}
           onUpload={handleUpload}
           uploading={uploading}
+          onPipelineStage={setPipelineStage}
           onMessagesSettled={() => {
             api.listConversations().then(setConversations);
           }}
