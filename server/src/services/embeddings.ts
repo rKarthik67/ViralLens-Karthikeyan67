@@ -44,6 +44,19 @@ const OLLAMA_BATCH_SIZE = 16; // local server, smaller batches are kinder to it
 
 export class EmbeddingError extends Error {}
 
+/** Live-updating "N/total embedded..." line on one spot in the terminal, same
+ *  spirit as the author's prior project's ingest script (`print(..., end="\r")`).
+ *  Only useful when stdout is a real terminal; harmless (just one extra line)
+ *  when piped to a log file. Always prints a final newline-terminated line. */
+function logBatchProgress(done: number, total: number): void {
+  const line = `    embedded ${done}/${total} chunk(s)...`;
+  if (process.stdout.isTTY) {
+    process.stdout.write(`\r${line}${done >= total ? "\n" : ""}`);
+  } else if (done >= total) {
+    console.log(line);
+  }
+}
+
 export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   if (texts.length === 0) return [];
   const provider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
@@ -57,10 +70,12 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   }
 
   const target = resolveHttpTarget(provider);
+  console.log(`    [embeddings] ${provider}/${OPENAI_EMBEDDING_MODEL} — embedding ${texts.length} chunk(s)...`);
   const results: Float32Array[] = [];
   for (let i = 0; i < texts.length; i += BATCH_SIZE) {
     const batch = texts.slice(i, i + BATCH_SIZE);
     results.push(...(await embedHttpBatch(batch, target)));
+    logBatchProgress(results.length, texts.length);
   }
   return results;
 }
@@ -126,6 +141,7 @@ async function embedHttpBatch(batch: string[], target: EmbeddingTarget): Promise
 async function embedOllamaBatched(texts: string[]): Promise<Float32Array[]> {
   const baseUrl = (process.env.EMBEDDINGS_OLLAMA_BASE_URL || "http://localhost:11434").replace(/\/$/, "");
   const model = process.env.EMBEDDINGS_OLLAMA_MODEL || OLLAMA_EMBEDDING_MODEL;
+  console.log(`    [embeddings] ollama/${model} @ ${baseUrl}`);
 
   const results: Float32Array[] = [];
   for (let i = 0; i < texts.length; i += OLLAMA_BATCH_SIZE) {
@@ -160,6 +176,7 @@ async function embedOllamaBatched(texts: string[]): Promise<Float32Array[]> {
       );
     }
     results.push(...json.embeddings.map((vec) => new Float32Array(vec)));
+    logBatchProgress(results.length, texts.length);
   }
   return results;
 }
@@ -226,12 +243,20 @@ function getLocalExtractor(): Promise<FeatureExtractionPipeline> {
 }
 
 async function embedLocalBatched(texts: string[]): Promise<Float32Array[]> {
+  const alreadyLoaded = localExtractorPromise !== null;
+  if (!alreadyLoaded) {
+    console.log(`    [embeddings] local/${LOCAL_MODEL} — first call this process, loading model...`);
+  }
   const extractor = await getLocalExtractor();
+  console.log(`    [embeddings] local/${LOCAL_MODEL} — embedding ${texts.length} chunk(s)...`);
+  const t0 = Date.now();
   // bge models were trained/pooled with the [CLS] token (not mean pooling) —
   // matching that here keeps vectors comparable to the original Python
   // sentence-transformers output this same model produces in the NCC project.
   const output = await extractor(texts, { pooling: "cls", normalize: true });
   const hiddenSize = output.dims[output.dims.length - 1];
+  logBatchProgress(texts.length, texts.length);
+  console.log(`    [embeddings] local/${LOCAL_MODEL} — done in ${Date.now() - t0}ms`);
 
   const vectors: Float32Array[] = [];
   for (let i = 0; i < texts.length; i++) {

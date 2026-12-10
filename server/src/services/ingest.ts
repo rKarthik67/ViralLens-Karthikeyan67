@@ -19,15 +19,28 @@ export async function ingestDocument(documentId: string, userId: string): Promis
   const doc = db.prepare("SELECT * FROM documents WHERE id = ?").get(documentId) as any;
   if (!doc) return;
 
-  try {
-    const parsed = await parseFile(doc.stored_path, doc.original_ext);
-    const chunks = chunkPages(parsed.pages);
+  const tag = `[ingest] ${doc.display_name}`;
+  const t0 = Date.now();
 
+  try {
+    console.log(`${tag}: parsing (.${doc.original_ext})...`);
+    const parsed = await parseFile(doc.stored_path, doc.original_ext);
+    console.log(
+      `${tag}: ${parsed.pageCount} page(s), ${parsed.charCount.toLocaleString()} chars parsed` +
+        (parsed.warning ? ` (warning: ${parsed.warning})` : "")
+    );
+
+    const chunks = chunkPages(parsed.pages);
     if (chunks.length === 0) {
       throw new EmptyDocumentError("No usable text could be extracted from this file.");
     }
+    console.log(`${tag}: chunked -> ${chunks.length} chunk(s) across ${parsed.pageCount} page(s)`);
 
+    const provider = (process.env.EMBEDDINGS_PROVIDER || "openai").toLowerCase();
+    console.log(`${tag}: embedding ${chunks.length} chunk(s) via "${provider}"...`);
+    const embedStart = Date.now();
     const vectors = await embedTexts(chunks.map((c) => c.content));
+    console.log(`${tag}: embedded in ${Date.now() - embedStart}ms`);
 
     const insertChunk = db.prepare(
       `INSERT INTO chunks (id, document_id, user_id, chunk_index, page_number, content, embedding)
@@ -47,7 +60,9 @@ export async function ingestDocument(documentId: string, userId: string): Promis
       });
     });
     insertMany(chunks);
+    console.log(`${tag}: stored ${chunks.length} chunk(s) in SQLite`);
 
+    console.log(`${tag}: generating summary...`);
     const summary = await generateSummary(chunks.map((c) => c.content).join("\n\n"));
 
     db.prepare(
@@ -63,11 +78,14 @@ export async function ingestDocument(documentId: string, userId: string): Promis
       parsed.warning || null,
       documentId
     );
+    console.log(`${tag}: ready — ${chunks.length} chunk(s), ${parsed.pageCount} page(s), ${Date.now() - t0}ms total`);
   } catch (err) {
     const message =
       err instanceof UnsupportedFileTypeError || err instanceof EmptyDocumentError
         ? err.message
         : `Processing failed: ${err instanceof Error ? err.message : String(err)}`;
+
+    console.error(`${tag}: FAILED — ${message}`);
 
     db.prepare(
       `UPDATE documents SET status = 'error', error_message = ?, updated_at = datetime('now') WHERE id = ?`
