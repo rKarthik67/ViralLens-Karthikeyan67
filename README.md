@@ -1,0 +1,92 @@
+# ViralLens — Chat With Your Documents
+
+Upload your own documents, ask questions in plain language, get answers that cite the exact page they came from. Built from scratch in TypeScript: Next.js + Tailwind frontend, Express backend, no third-party "chat with your docs" product or template.
+
+## Quick start
+
+Prerequisites: Node.js 20+, an OpenAI API key (embeddings), and either an Anthropic or OpenAI API key (chat answers — can be the same OpenAI key).
+
+```bash
+npm install                       # installs both workspaces (web + server)
+cp .env.example server/.env       # then edit server/.env with real keys
+npm run dev                       # one command: starts the API (4001) and the web app (3000)
+```
+
+Open http://localhost:3000, sign up with any email/password, upload a document, and ask it something.
+
+`server/.env` is gitignored — your real keys never touch the repo. See [Secrets](#secrets--keeping-this-safe-to-share) below.
+
+## How it works
+
+**Upload → parse → chunk → embed → store.** A file is parsed by type (PDF via `pdf-parse` with a custom per-page renderer, DOCX via `mammoth`, TXT/MD/CSV as plain text), split into overlapping chunks *within* page boundaries (so every chunk can be labeled with an exact page number), embedded with OpenAI's `text-embedding-3-small`, and stored in SQLite — one row per chunk, with the embedding as a BLOB. This all happens server-side after upload; the client polls for a status change from `processing` to `ready` (or `error`).
+
+**Ask → retrieve → answer → cite.** A question is embedded the same way, compared against every chunk the asking user owns via cosine similarity (brute-force, in plain JS — see [Trade-offs](#decisions--trade-offs)), and the top matches above a relevance floor are formatted into a numbered context block. The model (Claude by default, GPT if you switch providers) is instructed to answer *only* from that context and to cite sources inline by number. The same numbered list is sent to the frontend as structured citations — clicking `[2]` shows the source document, page number, and the exact snippet, so an answer is always checkable, not just plausible.
+
+**Isolation.** Every table (`documents`, `chunks`, `conversations`, `messages`) carries a `user_id`, and every query is scoped to the authenticated user's id from their JWT — never from anything the client sends. A user only ever retrieves against their own chunks.
+
+## Decisions & trade-offs
+
+Each of these maps to something a real user said in the brief.
+
+**"A wrong answer is worse than no answer, and I need to see where each answer came from."** → The system prompt instructs the model to answer only from retrieved context and say so when it can't, and every answer carries structured citations (document, page, snippet, relevance score) rendered as clickable footnote-style tags, not buried in a tooltip. This was the single design priority the rest of the app bends around.
+
+**"My documents are private. Nobody else should ever see them."** → Email/password auth with bcrypt + JWT in an httpOnly cookie; every document/chunk/conversation row is scoped by `user_id`; retrieval queries always filter by the authenticated user, never a client-supplied id. No sharing/collaboration features exist at all — a document belongs to exactly one account.
+
+**"I often upload a newer version of a document. I can't have answers coming from the old one."** → Uploading a file with the same name as an existing document *replaces* it: the old document's chunks and embeddings are deleted outright before the new file is processed, so there's no window where both versions are searchable. The trade-off: "replace" means gone, not versioned — we don't keep history. For a 48-hour scope, "the old one can never be the thing that answers" seemed more important than "let you roll back," and rollback is also a much bigger feature (needs explicit version UI, not just a delete-and-reinsert).
+
+**"When I delete something, I expect it to be gone."** → Delete is immediate and permanent: chunk rows (and their embeddings) and the stored file are removed in the same operation, not soft-deleted or hidden behind a flag.
+
+**"My files are long PDFs full of tables, not neat text."** → Addressed, not solved. `pdf-parse` extracts a text layer per page; tables come through as space-joined text, which keeps simple tables (label/value rows) usable but can scramble multi-column numeric tables where column alignment carries meaning. This is the single biggest known gap — see [Risks](#biggest-risks). A real table parser (e.g. layout-aware extraction, or a vision pass over rendered table images) was out of scope for 48 hours.
+
+**"Half my documents were written by other people. I don't always know what's in them."** → After ingestion, we generate a one-line auto-summary of each document (one extra cheap LLM call) so the document list is browsable without having authored or already read every file.
+
+**"Build it for documents you haven't seen."** → No document-specific logic anywhere — parsing is by file type, not content; chunking is purely structural (paragraph/page boundaries); retrieval is pure vector similarity. Nothing is tuned to a particular test document.
+
+## What we intentionally left out, and why
+
+- **OAuth / social login** — email+password is enough to prove the auth model works; OAuth is a well-understood addition, not an interesting one, for a 48-hour review.
+- **A background job queue for ingestion** — processing runs in-process after the upload responds. Fine for the file sizes a reviewer will actually upload; the `status` column already supports polling, so swapping in a real queue later doesn't change the API contract.
+- **An external vector database** (pgvector/Qdrant/Pinecone) — brute-force cosine similarity in plain JS over SQLite-stored embeddings. Zero extra infrastructure, a few milliseconds per query at this scale. The first thing to change if a single user's document count got large.
+- **OCR for scanned PDFs** — if a PDF has (almost) no text layer, we detect that and surface a warning rather than silently returning empty answers, but we don't run OCR to recover text from images.
+- **Document sharing / teams** — every document belongs to one account; there's no concept of sharing a document or a conversation with anyone else.
+- **Edit/regenerate a sent message, multi-file drag-drop, markdown rendering in the chat** — all straightforward UI polish that didn't affect whether the core retrieval/grounding story worked.
+
+## Biggest risks
+
+1. **PDF table fidelity.** Tables are extracted as flattened text, not structured data. A dense financial or schedule table can lose which value belongs to which row/column, and a wrong-but-confident answer from a mis-read table is the single worst failure mode this product can have, directly contradicting "a wrong answer is worse than no answer."
+2. **No OCR.** A scanned PDF with no real text layer fails loudly (clear error), which is the right failure mode — but it means a whole class of real documents (photographed contracts, old scanned policies) isn't supported yet.
+3. **Brute-force retrieval doesn't scale past a few thousand chunks per user** — fine for a handful of documents, not fine for someone trying to index an entire shared drive.
+4. **Ingestion is synchronous-in-request-lifecycle** — a very large PDF uploaded by a user with many other concurrent uploads could make the Node process busy longer than ideal; there's no queue or concurrency limit yet.
+5. **Auth is intentionally minimal** — no email verification, password reset, or rate limiting on login attempts. Fine for a take-home demo, not production-ready as-is.
+6. **A rapid re-upload race on the same filename** — two uploads of the same name within the same few seconds could both pass the "replace" check before either finishes, briefly leaving two documents with the same name searchable. Very unlikely in normal single-user use; no locking was added to close it.
+
+## Secrets — keeping this safe to share
+
+- `server/.env` holds all real keys and is gitignored; `.env.example` at the repo root ships with placeholders only and is the only one ever committed.
+- Development against this ran partly against a company Azure AI Foundry deployment rather than a personal API key. That's supported via `EMBEDDINGS_PROVIDER=azure-openai` / `LLM_PROVIDER=azure-anthropic`, configured entirely through `server/.env` — the Azure endpoint URLs and keys never appear in any committed file or in source code. Anyone else running this repo just sets `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` and ignores the `AZURE_*` variables entirely.
+- Before every push: `git status` to check nothing in `server/.env`, `server/data/`, or `server/uploads/` is staged (all three are gitignored), and a quick `git grep -i "sk-\|api-key"` across tracked files to catch anything that shouldn't be there.
+
+## Project layout
+
+```
+server/        Express + TypeScript API
+  src/db/            SQLite schema + connection
+  src/services/      parsing, chunking, embeddings, retrieval, LLM streaming
+  src/routes/         auth, documents, chat
+  test/logic.test.mjs  dependency-free tests for chunking + cosine similarity
+web/            Next.js (App Router) + Tailwind frontend
+  app/                routes: /, /login, /signup, /app
+  components/         DocumentSidebar, ChatPanel, AuthForm, CitationBadge
+  lib/api.ts          typed fetch client + SSE stream parser
+CLAUDE.md       AI tooling notes for this project (prompting approach, one place it was wrong)
+```
+
+## Testing
+
+```bash
+cd server && node --experimental-strip-types test/logic.test.mjs   # or: npx tsx test/logic.test.mjs
+```
+
+Covers the two pieces of pure logic that are easy to get subtly wrong and hard to notice by reading: chunking (page boundaries, overlap, short-page handling) and cosine similarity ranking. No npm install needed for this — see `test/logic.test.mjs` for why that mattered during development (also in CLAUDE.md).
+
+Everything else (auth, upload, retrieval, streaming chat) is integration-shaped and is exercised by running the app end-to-end locally per Quick start — there's no mocked API-level test suite for it; see CLAUDE.md for why, given the 48-hour scope.
