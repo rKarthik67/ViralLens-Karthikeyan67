@@ -49,6 +49,12 @@ const LOCAL_MODEL = "Xenova/bge-base-en-v1.5"; // ONNX port of BAAI/bge-base-en-
 const OLLAMA_EMBEDDING_MODEL = "qwen3-embedding:8b";
 const BATCH_SIZE = 96; // stay comfortably under OpenAI's per-request item limit
 const OLLAMA_BATCH_SIZE = 16; // local server, smaller batches are kinder to it
+const LOCAL_BATCH_SIZE = 8; // ONNX Runtime builds one tensor per call — cap it so a big
+// file's full chunk list doesn't get embedded in a single giant in-process inference call.
+// A bigger file previously meant a bigger single batch with NO cap at all (see the bug this
+// constant fixes, documented at embedLocalBatched() below) — that's what was actually
+// spiking RAM/crashing the server on larger uploads, not chunking (which is cheap, pure-JS
+// string splitting) and not SQLite (storing a vector is a few KB, trivial either way).
 
 export class EmbeddingError extends Error {}
 
@@ -270,6 +276,18 @@ function getLocalExtractor(): Promise<FeatureExtractionPipeline> {
   return localExtractorPromise;
 }
 
+/**
+ * BUG FIXED HERE: this used to call `extractor(texts, ...)` once with the
+ * *entire* document's chunk list, no matter how many chunks that was. ONNX
+ * Runtime builds one tensor for the whole batch it's given, so a bigger file
+ * (more chunks) meant a bigger single in-process inference call with no cap
+ * at all — that's what was actually spiking RAM/crashing the server on
+ * larger uploads (visible to the Next.js dev proxy as "socket hang up" /
+ * ECONNRESET once the API process died mid-request), not chunking itself
+ * (cheap, pure-JS string splitting, same cost regardless of embeddings
+ * provider) and not SQLite storage (a vector is a few KB either way). Now
+ * batched the same way embedOllamaBatched() already was.
+ */
 async function embedLocalBatched(texts: string[]): Promise<Float32Array[]> {
   const alreadyLoaded = localExtractorPromise !== null;
   if (!alreadyLoaded) {
@@ -278,17 +296,20 @@ async function embedLocalBatched(texts: string[]): Promise<Float32Array[]> {
   const extractor = await getLocalExtractor();
   console.log(`    [embeddings] local/${LOCAL_MODEL} — embedding ${texts.length} chunk(s)...`);
   const t0 = Date.now();
-  // bge models were trained/pooled with the [CLS] token (not mean pooling) —
-  // matching that here keeps vectors comparable to the original Python
-  // sentence-transformers output this same model produces in the NCC project.
-  const output = await extractor(texts, { pooling: "cls", normalize: true });
-  const hiddenSize = output.dims[output.dims.length - 1];
-  logBatchProgress(texts.length, texts.length);
-  console.log(`    [embeddings] local/${LOCAL_MODEL} — done in ${Date.now() - t0}ms`);
 
   const vectors: Float32Array[] = [];
-  for (let i = 0; i < texts.length; i++) {
-    vectors.push(output.data.slice(i * hiddenSize, (i + 1) * hiddenSize));
+  for (let i = 0; i < texts.length; i += LOCAL_BATCH_SIZE) {
+    const batch = texts.slice(i, i + LOCAL_BATCH_SIZE);
+    // bge models were trained/pooled with the [CLS] token (not mean pooling) —
+    // matching that here keeps vectors comparable to the original Python
+    // sentence-transformers output this same model produces in the NCC project.
+    const output = await extractor(batch, { pooling: "cls", normalize: true });
+    const hiddenSize = output.dims[output.dims.length - 1];
+    for (let j = 0; j < batch.length; j++) {
+      vectors.push(output.data.slice(j * hiddenSize, (j + 1) * hiddenSize));
+    }
+    logBatchProgress(vectors.length, texts.length);
   }
+  console.log(`    [embeddings] local/${LOCAL_MODEL} — done in ${Date.now() - t0}ms`);
   return vectors;
 }
