@@ -1,0 +1,147 @@
+"use client";
+
+import { useRef } from "react";
+import type { DocumentItem, Conversation } from "@/lib/api";
+
+const STATUS_DOT: Record<DocumentItem["status"], string> = {
+  ready: "bg-teal",
+  processing: "bg-amber animate-pulse",
+  error: "bg-rust",
+};
+
+export default function DocumentSidebar({
+  documents,
+  selectedDocIds,
+  onToggleDoc,
+  onUpload,
+  onDelete,
+  conversations,
+  activeConversationId,
+  onSelectConversation,
+  onNewConversation,
+  userEmail,
+  onLogout,
+  uploading,
+}: {
+  documents: DocumentItem[];
+  selectedDocIds: Set<string>;
+  onToggleDoc: (id: string) => void;
+  onUpload: (file: File) => void;
+  onDelete: (id: string) => void;
+  conversations: Conversation[];
+  activeConversationId: string | null;
+  onSelectConversation: (id: string) => void;
+  onNewConversation: () => void;
+  userEmail: string;
+  onLogout: () => void;
+  uploading: boolean;
+}) {
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  return (
+    <aside className="flex h-screen w-72 flex-col bg-ink text-paper">
+      <div className="px-4 pt-5 pb-3">
+        <p className="font-serif text-lg">ViralLens</p>
+        <p className="text-xs text-paper/50">Chat with your documents</p>
+      </div>
+
+      <div className="px-4 pb-3">
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".pdf,.docx,.txt,.md,.csv"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onUpload(file);
+            e.target.value = "";
+          }}
+        />
+        <button
+          onClick={() => fileInput.current?.click()}
+          disabled={uploading}
+          className="w-full rounded border border-paper/20 px-3 py-2 text-left text-sm transition-colors hover:border-amber hover:text-amber disabled:opacity-50"
+        >
+          {uploading ? "Uploading…" : "+ Upload a document"}
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4">
+        <p className="mb-1.5 text-xs text-paper/40">
+          Documents {documents.length > 0 && `(${documents.length})`}
+        </p>
+        <ul className="mb-5 space-y-0.5">
+          {documents.length === 0 && (
+            <li className="py-2 text-xs text-paper/40">Nothing uploaded yet.</li>
+          )}
+          {documents.map((doc) => (
+            <li
+              key={doc.id}
+              className="group flex items-start gap-2 rounded px-1.5 py-1.5 hover:bg-white/5"
+            >
+              <button
+                onClick={() => onToggleDoc(doc.id)}
+                disabled={doc.status !== "ready"}
+                className="mt-1 flex-shrink-0 disabled:opacity-40"
+                title={doc.status === "ready" ? "Toggle: answer only from this document" : doc.status}
+              >
+                <span
+                  className={`block h-2.5 w-2.5 rounded-full border ${
+                    selectedDocIds.has(doc.id) ? "border-amber bg-amber" : "border-paper/30"
+                  }`}
+                />
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm" title={doc.displayName}>
+                  {doc.displayName}
+                </p>
+                <div className="flex items-center gap-1.5 text-xs text-paper/40">
+                  <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[doc.status]}`} />
+                  {doc.status === "processing" && "Processing…"}
+                  {doc.status === "ready" &&
+                    (doc.summary || `${doc.chunkCount ?? 0} chunks`)}
+                  {doc.status === "error" && (doc.errorMessage || "Failed")}
+                </div>
+              </div>
+              <button
+                onClick={() => onDelete(doc.id)}
+                className="flex-shrink-0 text-xs text-paper/30 opacity-0 hover:text-rust group-hover:opacity-100"
+                title="Delete permanently"
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-xs text-paper/40">Chats</p>
+          <button onClick={onNewConversation} className="text-xs text-paper/60 hover:text-amber">
+            New chat
+          </button>
+        </div>
+        <ul className="space-y-0.5 pb-4">
+          {conversations.map((c) => (
+            <li key={c.id}>
+              <button
+                onClick={() => onSelectConversation(c.id)}
+                className={`w-full truncate rounded px-1.5 py-1.5 text-left text-sm hover:bg-white/5 ${
+                  activeConversationId === c.id ? "bg-white/10 text-amber" : "text-paper/80"
+                }`}
+              >
+                {c.title || "New conversation"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="flex items-center justify-between border-t border-paper/10 px-4 py-3 text-xs text-paper/50">
+        <span className="truncate">{userEmail}</span>
+        <button onClick={onLogout} className="hover:text-amber">
+          Sign out
+        </button>
+      </div>
+    </aside>
+  );
+}
