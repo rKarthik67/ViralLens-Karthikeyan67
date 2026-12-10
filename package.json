@@ -1,0 +1,17 @@
+{
+  "name": "viralens-chat-with-your-documents",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c green,blue \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "concurrently -n API,WEB -c green,blue \"npm run start -w server\" \"npm run start -w web\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
