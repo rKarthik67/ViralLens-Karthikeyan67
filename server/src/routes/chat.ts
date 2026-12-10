@@ -27,6 +27,19 @@ router.post("/conversations", (req, res) => {
   res.status(201).json({ id, user_id: req.userId, title: null });
 });
 
+router.delete("/conversations/:id", (req, res) => {
+  const result = db
+    .prepare("DELETE FROM conversations WHERE id = ? AND user_id = ?")
+    .run(req.params.id, req.userId);
+  // Messages cascade via ON DELETE CASCADE on messages.conversation_id — deleting
+  // the conversation row is enough to remove every message (and nothing else
+  // touches documents/chunks, so this never affects uploaded files).
+  if (result.changes === 0) {
+    return res.status(404).json({ error: "Conversation not found." });
+  }
+  res.json({ ok: true });
+});
+
 router.get("/conversations/:id/messages", (req, res) => {
   const convo = db
     .prepare("SELECT id FROM conversations WHERE id = ? AND user_id = ?")

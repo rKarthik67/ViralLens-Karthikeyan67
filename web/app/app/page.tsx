@@ -116,6 +116,16 @@ export default function AppPage() {
     setActiveConversationId(convo.id);
   }
 
+  async function handleDeleteConversation(id: string) {
+    if (!confirm("Delete this conversation? This can't be undone.")) return;
+    await api.deleteConversation(id);
+    const remaining = conversations.filter((c) => c.id !== id);
+    setConversations(remaining);
+    if (activeConversationId === id) {
+      setActiveConversationId(remaining.length > 0 ? remaining[0].id : null);
+    }
+  }
+
   async function handleLogout() {
     await api.logout();
     router.replace("/login");
@@ -143,6 +153,7 @@ export default function AppPage() {
         activeConversationId={activeConversationId}
         onSelectConversation={setActiveConversationId}
         onNewConversation={handleNewConversation}
+        onDeleteConversation={handleDeleteConversation}
         userEmail={user.email}
         onLogout={handleLogout}
         uploading={uploading}
@@ -153,6 +164,8 @@ export default function AppPage() {
           conversationId={activeConversationId}
           initialMessages={messages}
           scopedDocuments={scopedDocuments}
+          onUpload={handleUpload}
+          uploading={uploading}
           onMessagesSettled={() => {
             api.listConversations().then(setConversations);
           }}

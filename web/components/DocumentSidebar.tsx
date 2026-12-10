@@ -19,6 +19,7 @@ export default function DocumentSidebar({
   activeConversationId,
   onSelectConversation,
   onNewConversation,
+  onDeleteConversation,
   userEmail,
   onLogout,
   uploading,
@@ -32,6 +33,7 @@ export default function DocumentSidebar({
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
   onNewConversation: () => void;
+  onDeleteConversation: (id: string) => void;
   userEmail: string;
   onLogout: () => void;
   uploading: boolean;
@@ -122,14 +124,21 @@ export default function DocumentSidebar({
         </div>
         <ul className="space-y-0.5 pb-4">
           {conversations.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} className="group flex items-center gap-1">
               <button
                 onClick={() => onSelectConversation(c.id)}
-                className={`w-full truncate rounded px-1.5 py-1.5 text-left text-sm hover:bg-white/5 ${
+                className={`min-w-0 flex-1 truncate rounded px-1.5 py-1.5 text-left text-sm hover:bg-white/5 ${
                   activeConversationId === c.id ? "bg-white/10 text-amber" : "text-paper/80"
                 }`}
               >
                 {c.title || "New conversation"}
+              </button>
+              <button
+                onClick={() => onDeleteConversation(c.id)}
+                className="flex-shrink-0 px-1 text-xs text-paper/30 opacity-0 hover:text-rust group-hover:opacity-100"
+                title="Delete conversation"
+              >
+                Delete
               </button>
             </li>
           ))}

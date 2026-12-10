@@ -10,11 +10,15 @@ export default function ChatPanel({
   initialMessages,
   scopedDocuments,
   onMessagesSettled,
+  onUpload,
+  uploading,
 }: {
   conversationId: string;
   initialMessages: ChatMessage[];
   scopedDocuments: DocumentItem[];
   onMessagesSettled: () => void;
+  onUpload: (file: File) => void;
+  uploading: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [draft, setDraft] = useState("");
@@ -23,6 +27,7 @@ export default function ChatPanel({
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setMessages(initialMessages);
@@ -139,6 +144,25 @@ export default function ChatPanel({
 
       <div className="border-t border-line px-6 py-4">
         <div className="mx-auto flex max-w-2xl items-end gap-2">
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,.csv"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onUpload(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => fileInput.current?.click()}
+            disabled={uploading}
+            title="Upload a document"
+            className="flex-shrink-0 rounded border border-line bg-panel px-3 py-2 text-sm text-ink-soft transition-colors hover:border-amber hover:text-amber disabled:opacity-50"
+          >
+            {uploading ? "Uploading…" : "+ Upload"}
+          </button>
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

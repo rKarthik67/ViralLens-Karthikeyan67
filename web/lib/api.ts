@@ -83,6 +83,8 @@ export const api = {
 
   listConversations: () => request<Conversation[]>("/api/conversations"),
   createConversation: () => request<Conversation>("/api/conversations", { method: "POST" }),
+  deleteConversation: (id: string) =>
+    request<{ ok: true }>(`/api/conversations/${id}`, { method: "DELETE" }),
   getMessages: (conversationId: string) =>
     request<ChatMessage[]>(`/api/conversations/${conversationId}/messages`),
 };
