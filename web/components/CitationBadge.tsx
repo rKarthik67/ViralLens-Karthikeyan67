@@ -14,7 +14,13 @@ export function CitationList({ sources }: { sources: Citation[] }) {
   if (sources.length === 0) return null;
 
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
+    // Single row, horizontally scrollable, deliberately NOT flex-wrap: each
+    // badge's popover below is position:absolute and reserves no layout
+    // space, so when badges wrapped onto a 2nd/3rd row, a popover opening
+    // under a row-1 badge landed exactly where row-2's badges already were —
+    // visually overlapping them. One row means there's never a second row of
+    // badges underneath for a popover to collide with.
+    <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
       {sources.map((s) => (
         // "group" + group-hover below makes this a pure hover tooltip — no
         // click, no state. Hovering the badge OR the popover itself keeps it
@@ -22,7 +28,7 @@ export function CitationList({ sources }: { sources: Citation[] }) {
         // immediately. Previously this was click-to-toggle with no
         // click-outside handler, so it stayed open until clicked again —
         // easy to miss and felt "stuck".
-        <div key={s.index} className="animate-badge-in group relative">
+        <div key={s.index} className="animate-badge-in group relative flex-shrink-0">
           <button
             type="button"
             className="inline-flex items-center gap-1 rounded-full border border-amber/20 bg-amber-soft px-2.5 py-1 text-xs font-medium text-ink transition-colors group-hover:border-amber/50"
