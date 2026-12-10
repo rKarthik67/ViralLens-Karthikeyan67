@@ -7,6 +7,11 @@
 import assert from "node:assert/strict";
 import { chunkPages, MAX_CHUNK_CHARS, OVERLAP_CHARS } from "../src/services/chunk.ts";
 import { cosineSimilarity } from "../src/services/vectorMath.ts";
+// ocr.ts's heavy dependencies (tesseract.js, pdfjs-dist, @napi-rs/canvas) are
+// all dynamically imported inside functions, not at module top-level — so
+// importing needsOcr()/OCR_PAGE_TEXT_THRESHOLD here doesn't pull any of them
+// in, same zero-dependency-testing philosophy as chunk.ts/vectorMath.ts.
+import { needsOcr, OCR_PAGE_TEXT_THRESHOLD } from "../src/services/ocr.ts";
 
 let passed = 0;
 function test(name, fn) {
@@ -94,6 +99,24 @@ test("cosineSimilarity ranks a near-duplicate vector above an unrelated one", ()
   const close = new Float32Array([0.9, 1.1, 0.1, 0]);
   const far = new Float32Array([0, 0, 1, 1]);
   assert.ok(cosineSimilarity(query, close) > cosineSimilarity(query, far));
+});
+
+console.log("ocr.ts");
+
+test("a page with no text layer at all needs OCR", () => {
+  assert.equal(needsOcr(""), true);
+  assert.equal(needsOcr("   \n\n  "), true);
+});
+
+test("a page with real text content does not need OCR", () => {
+  assert.equal(needsOcr("A normal paragraph of real extracted text content here."), false);
+});
+
+test("the threshold is exact — right at the boundary is still OCR, one over is not", () => {
+  const atThreshold = "x".repeat(OCR_PAGE_TEXT_THRESHOLD - 1);
+  const overThreshold = "x".repeat(OCR_PAGE_TEXT_THRESHOLD);
+  assert.equal(needsOcr(atThreshold), true);
+  assert.equal(needsOcr(overThreshold), false);
 });
 
 console.log(`\n${passed} test(s) passed.`);

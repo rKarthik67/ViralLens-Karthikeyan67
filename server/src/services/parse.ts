@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import type { PageInput } from "./chunk";
+import { isOcrEnabled, needsOcr, ocrPdfPages } from "./ocr";
 
 export interface ParseResult {
   pages: PageInput[];
@@ -62,25 +63,65 @@ async function parsePdf(filePath: string): Promise<ParseResult> {
     text,
   }));
 
-  const charCount = pageInputs.reduce((sum, p) => sum + p.text.length, 0);
   const pageCount = data.numpages ?? pageInputs.length;
+  let ocrAttempted = false;
+
+  // Optional, off-by-default OCR fallback — see ocr.ts for the full design
+  // rationale and the honesty note about unverified package APIs. With
+  // OCR_ENABLED unset/false, none of this runs and behavior is byte-for-byte
+  // identical to before this feature existed.
+  if (isOcrEnabled()) {
+    const pagesNeedingOcr = pageInputs
+      .filter((p) => needsOcr(p.text))
+      .map((p) => p.pageNumber)
+      .filter((n): n is number => n != null);
+
+    if (pagesNeedingOcr.length > 0) {
+      ocrAttempted = true;
+      console.log(
+        `[parse] ${pagesNeedingOcr.length}/${pageCount} page(s) have little/no text layer — attempting OCR...`
+      );
+      const ocrResults = await ocrPdfPages(buffer, pagesNeedingOcr);
+      for (const page of pageInputs) {
+        const ocrText = page.pageNumber != null ? ocrResults.get(page.pageNumber) : undefined;
+        // Only replace if OCR actually found more than what was already
+        // there — never let a failed/empty OCR attempt erase a page's
+        // (admittedly sparse) original text.
+        if (ocrText && ocrText.length > page.text.length) {
+          page.text = ocrText;
+        }
+      }
+    }
+  }
+
+  const charCount = pageInputs.reduce((sum, p) => sum + p.text.length, 0);
 
   if (charCount === 0) {
     throw new EmptyDocumentError(
-      "No extractable text found. This PDF is likely scanned images rather than real text " +
-        "(OCR isn't implemented — see README known limitations)."
+      ocrAttempted
+        ? "No extractable text found, even after an OCR attempt. This PDF may be blank, " +
+          "corrupted, or OCR couldn't read it (check the server terminal for [ocr] errors)."
+        : "No extractable text found. This PDF is likely scanned images rather than real text " +
+          "(set OCR_ENABLED=true in server/.env to attempt OCR on scanned pages — see README)."
     );
   }
 
   // Heuristic: a PDF with many pages but very little text per page is
   // probably a mix of scanned/photographed pages. We don't block ingestion
   // (partial answers beat none), but we surface it so the user isn't
-  // surprised later when a question about page 12 comes back empty.
+  // surprised later when a question about page 12 comes back empty. This
+  // runs on whatever text survived the OCR pass above, so it only fires on
+  // pages OCR genuinely couldn't help with (or never ran on, if OCR_ENABLED
+  // is off).
   const avgCharsPerPage = charCount / Math.max(pageCount, 1);
   const warning =
     pageCount > 2 && avgCharsPerPage < 30
-      ? "This PDF has very little extractable text per page — it may be scanned images. " +
-        "Answers may be missing content from image-only pages."
+      ? ocrAttempted
+        ? "This PDF has very little extractable text per page, even after an OCR attempt — " +
+          "some pages may be low-quality scans OCR couldn't read well."
+        : "This PDF has very little extractable text per page — it may be scanned images. " +
+          "Answers may be missing content from image-only pages. Set OCR_ENABLED=true in " +
+          "server/.env to attempt OCR on pages like this."
       : undefined;
 
   return { pages: pageInputs, pageCount, charCount, warning };

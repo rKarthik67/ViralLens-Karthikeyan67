@@ -113,6 +113,27 @@ just repointing those names to new hex values in one file, plus a handful of new
 for structural polish (gradient bubbles, a relevance bar on citations, a gradient send button) that
 went beyond a pure color change.
 
+With a full 48 hours still on the clock, I asked whether OCR for scanned PDFs — already named in the
+README as the biggest known gap — was worth building, and specifically ruled out a new cloud
+resource (I didn't want to go set up Azure AI Document Intelligence just for this). I asked Claude
+to lay out the real trade-off first rather than just start coding: OCR and chunking aren't
+competing choices (a confusion I'd had) — OCR only changes how a page's *text* gets produced,
+chunking runs identically afterward either way, so the integration point is narrow by construction
+(`PageInput { pageNumber, text }` doesn't care where `text` came from). Given a local-only
+constraint, it proposed pdfjs-dist + @napi-rs/canvas (prebuilt native binaries, chosen specifically
+over node-canvas because that one is notorious for failing to install on Windows without manually
+installing Cairo/GTK first) to rasterize pages, and tesseract.js to OCR them — gated behind
+`OCR_ENABLED=true`, off by default, so the existing honest behavior (a clear warning instead of a
+wrong answer) is unaffected for anyone who doesn't opt in.
+
+The one thing I made sure stayed explicit in the code and docs: this sandbox has no network access,
+so none of `@napi-rs/canvas`/`pdfjs-dist`/`tesseract.js` could actually be `npm install`ed and run
+here. Every other feature in this repo got both a syntax check and either a logic test or a live
+test run; this one only got the syntax check plus a logic test for the one pure, dependency-free
+piece (`needsOcr()`'s threshold, in `test/logic.test.mjs`). I had Claude say so directly in `ocr.ts`'s
+top comment and in the README risk entry, rather than present it as equally verified — an unverified
+feature should look unverified, not get the same confidence markers as one that's actually been run.
+
 ## What I didn't have AI do
 
 I didn't have it write a mocked API-level test suite for auth/upload/chat — for a 48-hour scope,
