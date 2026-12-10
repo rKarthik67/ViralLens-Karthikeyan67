@@ -8,6 +8,7 @@ server/uploads/
 server/dist/
 web/.next/
 web/out/
+web/next-env.d.ts
 *.log
 npm-debug.log*
 .DS_Store
