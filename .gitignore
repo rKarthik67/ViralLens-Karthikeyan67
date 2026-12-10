@@ -1,5 +1,9 @@
 node_modules/
 .idea/
+# Personal prep notes for recording the demo video -- not part of "what to
+# submit" per the brief (that asks for the video itself, not a script for
+# it). Kept locally, just not in the repo a reviewer reads through.
+DEMO_SCRIPT.md
 .env
 .env.local
 server/.env
